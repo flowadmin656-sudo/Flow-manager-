@@ -42,6 +42,9 @@ DEALER_ROLE_ID        = int(os.getenv("DEALER_ROLE_ID", 0))
 BUYER_ROLE_ID         = int(os.getenv("BUYER_ROLE_ID", 0))
 HEAD_DEALER_ROLE_ID   = int(os.getenv("HEAD_DEALER_ROLE_ID", 0))
 PANEL_CHANNEL_ID      = int(os.getenv("PANEL_CHANNEL_ID", 0))
+# Channels linked from the welcome card (override with env vars if you ever move them)
+TOS_CHANNEL_ID        = int(os.getenv("TOS_CHANNEL_ID", 1576917605015359600))
+TICKET_CHANNEL_ID     = int(os.getenv("TICKET_CHANNEL_ID", 1576917610904297482))
 TRANSCRIPT_CHANNEL_ID = int(os.getenv("TRANSCRIPT_CHANNEL_ID", 0))
 TICKET_CATEGORY_ID    = int(os.getenv("TICKET_CATEGORY_ID", 0))
 TICKET_MANAGER_ROLE_ID = int(os.getenv("TICKET_MANAGER_ROLE_ID", 0))
@@ -149,6 +152,42 @@ def _get_prefixes(bot_, message):
     return prefixes
 
 bot = commands.Bot(command_prefix=_get_prefixes, intents=intents, help_command=None)
+
+# ── Only YOUR server(s) ──────────────────────────────────────────────────────
+# Slash commands are registered ONLY in these servers, so other servers that have the bot see nothing.
+# (Set ALLOWED_GUILD_IDS on the host to change it, e.g. "111,222". Use "all" to turn the restriction off.)
+_allowed_env = os.getenv("ALLOWED_GUILD_IDS", "1576917335670005841").strip().lower()
+ALLOWED_GUILD_IDS = set() if _allowed_env in ("", "all", "*") else {int(x) for x in _allowed_env.split(",") if x.strip().isdigit()}
+USER_INSTALL_COMMANDS = {"vouch", "bal", "shop", "addy", "setaddy", "upiqr", "setupi"}      # keep working in DMs for users who installed the app
+_SLASH_SCOPED = False
+
+
+def _guild_allowed(guild_id) -> bool:
+    return not ALLOWED_GUILD_IDS or guild_id in ALLOWED_GUILD_IDS
+
+
+@bot.check
+async def _only_my_servers(ctx):
+    """Prefix commands (. and !) also only work in your server(s) and in DMs."""
+    return ctx.guild is None or _guild_allowed(ctx.guild.id)
+
+# Merged slash commands (one group each, so the command list stays tidy)
+ticket_group = app_commands.Group(name="ticket", description="Ticket tools: close, reopen, rename, add or remove members, transcript and more", guild_only=True)
+bot.tree.add_command(ticket_group)
+giveaway_group = app_commands.Group(name="giveaway", description="Start, end or re-roll giveaways", guild_only=True)
+bot.tree.add_command(giveaway_group)
+tos_group = app_commands.Group(name="tos", description="Manage the Terms of Service sections", guild_only=True)
+bot.tree.add_command(tos_group)
+setup_group = app_commands.Group(name="setup", description="Bot setup: channels, roles, banners and prefix", guild_only=True)
+bot.tree.add_command(setup_group)
+autoresponder_group = app_commands.Group(name="autoresponder", description="Automatic replies to trigger words", guild_only=True)
+bot.tree.add_command(autoresponder_group)
+autopurge_group = app_commands.Group(name="autopurge", description="Auto-delete messages in a channel on a schedule", guild_only=True)
+bot.tree.add_command(autopurge_group)
+sticky_group = app_commands.Group(name="sticky", description="Sticky messages that stay at the bottom of a channel", guild_only=True)
+bot.tree.add_command(sticky_group)
+schedule_group = app_commands.Group(name="schedule", description="Scheduled recurring messages", guild_only=True)
+bot.tree.add_command(schedule_group)
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  MODERATOR BOT HELPERS
@@ -270,12 +309,554 @@ def is_ticket_manager(member):
 def can_manage_ticket(member):
     return is_dealer(member) or is_head_dealer(member) or is_ticket_manager(member)
 
+# ── New emoji-pack skin ───────────────────────────────────────────────────────
+# Looks up an emoji by name across every server the bot is in (same pattern
+# already used by _resolve_emoji_shortcodes and the giveaway reaction code).
+# Falls back to the given Unicode glyph if that emoji hasn't been uploaded
+# yet (via .uploademojis) — so nothing ever breaks before the pack is live.
+# All custom emojis, hard-coded (name -> ready-to-send Discord emoji string).
+EMOJI_IDS = {
+    # ── New blue pack (raw names as uploaded) ──
+    "emoji_1": "<a:emoji_1:1579549670928158780>",
+    "emoji_2": "<a:emoji_2:1579549693451440228>",
+    "emoji_3": "<:emoji_3:1579549717807898664>",
+    "emoji_4": "<:emoji_4:1579549781582159872>",
+    "emoji_5": "<:emoji_5:1579549810896277524>",
+    "emoji_6": "<a:emoji_6:1579549830676480010>",
+    "emoji_7": "<a:emoji_7:1579549861462671532>",
+    "emoji_8": "<a:emoji_8:1579549888071602337>",
+    "emoji_9": "<a:emoji_9:1579549912381792320>",
+    "emoji_10": "<a:emoji_10:1579549937258209441>",
+    "emoji_11": "<a:emoji_11:1579549966224064562>",
+    "emoji_11b": "<a:emoji_11:1579549981625286737>",
+    "emoji_13": "<:emoji_13:1579550016484278292>",
+    "emoji_14": "<a:emoji_14:1579550059341549679>",
+    "emoji_15": "<:emoji_15:1579550095437733898>",
+    "emoji_15b": "<:emoji_15:1579550118519115797>",
+    "emoji_17": "<a:emoji_17:1579550144830111794>",
+    "emoji_18": "<:emoji_18:1579550177889624105>",
+    "emoji_19": "<:emoji_19:1579550210869301278>",
+    "emoji_20": "<:emoji_20:1579550247187648644>",
+    "emoji_21": "<a:emoji_21:1579550297787732108>",
+    "emoji_22": "<a:emoji_22:1579550324664967360>",
+    "emoji_23": "<:emoji_23:1579550371108491515>",
+    "emoji_24": "<:emoji_24:1579550413362036886>",
+    "emoji_25": "<a:emoji_25:1579550454566887554>",
+    "emoji_26": "<a:emoji_26:1579550499131363440>",
+    "emoji_27": "<a:emoji_27:1579550547151818752>",
+    "emoji_28": "<a:emoji_28:1579550576063021227>",
+    "emoji_29": "<:emoji_29:1579550629276422335>",
+    "emoji_30": "<:emoji_30:1579550671412134012>",
+    "emoji_31": "<a:emoji_31:1579550699006468237>",
+    "emoji_32": "<:emoji_32:1579550760088248569>",
+    "emoji_33": "<:emoji_33:1579660359046926416>",
+    "emoji_34": "<:emoji_34:1579660377065525270>",
+    "emoji_35": "<:emoji_35:1579660396669829262>",
+    "emoji_36": "<:emoji_36:1579660418769494146>",
+    "emoji_37": "<:emoji_37:1579660435962069023>",
+    "emoji_38": "<:emoji_38:1579660473530450020>",
+    "emoji_39": "<:emoji_39:1579660489594507384>",
+    "emoji_40": "<:emoji_40:1579660550714040432>",
+    "emoji_41": "<:emoji_41:1579660576949403740>",
+    "emoji_42": "<:emoji_42:1579660667097583788>",
+    # ── Semantic names used by the bot, pointed at the new pack ──
+    "verified": "<a:emoji_22:1579550324664967360>",
+    "arrowr": "<a:emoji_25:1579550454566887554>",
+    "utlarrowscratch1": "<:emoji_15:1579550118519115797>",
+    "store": "<:emoji_4:1579549781582159872>",
+    "cashtreasure": "<:emoji_37:1579660435962069023>",
+    "card": "<:emoji_35:1579660396669829262>",
+    "bankTransfer": "<:emoji_41:1579660576949403740>",
+    "ltc": "<a:emoji_7:1579549861462671532>",
+    "S2L_Crypto": "<a:emoji_7:1579549861462671532>",
+    "inr": "<a:emoji_6:1579549830676480010>",
+    "robux": "<a:emoji_6:1579549830676480010>",
+    "fsgopay": "<a:emoji_6:1579549830676480010>",
+    "onlineping": "<a:emoji_1:1579549670928158780>",
+    "likegreen": "<a:emoji_1:1579549670928158780>",
+    "dot": "<a:emoji_1:1579549670928158780>",
+    "dotred": "<a:emoji_2:1579549693451440228>",
+    "dislikerk": "<a:emoji_2:1579549693451440228>",
+    "cleaningbroom15": "<a:emoji_2:1579549693451440228>",
+    "ping": "<a:emoji_9:1579549912381792320>",
+    "botping": "<a:emoji_9:1579549912381792320>",
+    "ngnitroboost": "<a:emoji_9:1579549912381792320>",
+    "wumpusboost": "<a:emoji_9:1579549912381792320>",
+    "rules1": "<:emoji_18:1579550177889624105>",
+    "copy": "<:emoji_40:1579660550714040432>",
+    "stats": "<a:emoji_31:1579550699006468237>",
+    "blue": "<a:emoji_31:1579550699006468237>",
+    "blue_dot": "<a:emoji_31:1579550699006468237>",
+    "ticketS2l": "<:emoji_15:1579550095437733898>",
+    "restock": "<:emoji_5:1579549810896277524>",
+    "drop": "<a:emoji_10:1579549937258209441>",
+    "nitro": "<a:emoji_10:1579549937258209441>",
+    "nitrobasic": "<a:emoji_10:1579549937258209441>",
+    "nitrobadgeclassi": "<a:emoji_10:1579549937258209441>",
+    "Gift": "<a:emoji_11:1579549981625286737>",
+    "Staff": "<:emoji_20:1579550247187648644>",
+    "loading": "<a:emoji_17:1579550144830111794>",
+    "loadinggreenbar": "<a:emoji_17:1579550144830111794>",
+    "pclock68": "<a:emoji_17:1579550144830111794>",
+    "discordmembers": "<a:emoji_28:1579550576063021227>",
+    "linkdosya": "<:emoji_38:1579660473530450020>",
+    "termin59": "<:emoji_36:1579660418769494146>",
+    "discordlogo": "<:emoji_13:1579550016484278292>",
+    "dc": "<:emoji_13:1579550016484278292>",
+    "BU_flower": "<:emoji_13:1579550016484278292>",
+    "Exch": "<:emoji_34:1579660377065525270>",
+    "edm99": "<a:emoji_26:1579550499131363440>",
+    "Spotify": "<a:emoji_26:1579550499131363440>",
+    "rpc_target": "<a:emoji_31:1579550699006468237>",
+    "telegram2": "<a:emoji_25:1579550454566887554>",
+    "insta": "<:emoji_32:1579550760088248569>",
+    "amazonprime45": "<:emoji_4:1579549781582159872>",
+    "crunchyroll": "<:emoji_4:1579549781582159872>",
+    "warn": "<a:emoji_8:1579549888071602337>",
+    "bell": "<a:emoji_21:1579550297787732108>",
+    "announce": "<:emoji_29:1579550629276422335>",
+    "news": "<:emoji_23:1579550371108491515>",
+    "pin": "<:emoji_30:1579550671412134012>",
+    "info": "<:emoji_36:1579660418769494146>",
+    "shield": "<:emoji_20:1579550247187648644>",
+    "divider": "<:emoji_24:1579550413362036886>",
+    "question": "<a:emoji_27:1579550547151818752>",
+    "welcome": "<a:emoji_14:1579550059341549679>",
+    "smile": "<:emoji_32:1579550760088248569>",
+    "exclaim": "<a:emoji_11:1579549966224064562>",
+}
+
+# ── Premium emoji pack (pm_*) ────────────────────────────────────────────────
+# Upload the PNGs from premium_emojis.zip either as APPLICATION emojis (Developer Portal -> your app
+# -> Emojis, works in every server, no server slots used) or as normal server emojis.
+# The bot finds them by name; anything missing falls back to your older emojis / normal emojis.
+_APP_EMOJIS: dict = {}
+_pm_cache = {"n": -1, "map": {}}
+
+async def _load_app_emojis():
+    if not _PM_ENABLED:
+        return
+    try:
+        ems = await bot.fetch_application_emojis()
+        _APP_EMOJIS.clear()
+        _APP_EMOJIS.update({e.name: str(e) for e in ems})
+        print(f"[emoji] loaded {len(_APP_EMOJIS)} application emojis")
+    except Exception as ex:
+        print(f"[emoji] application emojis not loaded: {ex!r}")
+
+_PM_ENABLED = False      # premium pack switched off: the bot uses ONLY your own uploaded emojis
+
+def _pm_lookup(name: str):
+    if not _PM_ENABLED:
+        return None
+    if name in _APP_EMOJIS:
+        return _APP_EMOJIS[name]
+    n = len(bot.emojis)
+    if _pm_cache["n"] != n:
+        _pm_cache["map"] = {e.name: str(e) for e in bot.emojis if e.name.startswith("pm_")}
+        _pm_cache["n"] = n
+    return _pm_cache["map"].get(name)
+
+_PM_GLYPH = {
+    "✅": "pm_success", "☑": "pm_success", "❌": "pm_error", "⚠": "pm_warning", "ℹ": "pm_info",
+    "➡": "pm_arrow", "↪": "pm_arrow", "🔹": "pm_dot", "🔷": "pm_dot", "🔴": "pm_dot_red", "🟢": "pm_dot_green",
+    "⭐": "pm_star", "👑": "pm_crown", "✨": "pm_sparkle", "🎫": "pm_ticket", "🛒": "pm_cart", "🏪": "pm_cart",
+    "🛍": "pm_cart", "📦": "pm_box", "🔄": "pm_box", "🎁": "pm_gift", "🎉": "pm_gift", "💰": "pm_money",
+    "💵": "pm_money", "💳": "pm_card", "🪙": "pm_coin", "🏦": "pm_bank", "👤": "pm_user", "🛡": "pm_shield",
+    "📜": "pm_rules", "📋": "pm_rules", "📄": "pm_rules", "🧾": "pm_rules", "📊": "pm_chart", "📈": "pm_chart",
+    "🔔": "pm_bell", "📢": "pm_bell", "🔗": "pm_link", "🔒": "pm_lock", "🗑": "pm_trash", "🧹": "pm_trash",
+    "📌": "pm_pin", "🏷": "pm_tag", "📝": "pm_pencil", "✏": "pm_pencil", "🔎": "pm_search", "🔍": "pm_search",
+    "⚙": "pm_gear", "🛠": "pm_gear", "⚡": "pm_bolt", "🎯": "pm_target", "⏰": "pm_clock", "🕒": "pm_clock",
+    "⏳": "pm_hourglass", "❤": "pm_heart", "💖": "pm_heart", "📑": "pm_copy",
+}
+_PM_RE = _re.compile("(" + "|".join(_re.escape(g) for g in sorted(_PM_GLYPH, key=len, reverse=True)) + ")\ufe0f?")
+
+def _pm_sub(text: str) -> str:
+    return _PM_RE.sub(lambda m: _pm_lookup(_PM_GLYPH[m.group(1)]) or m.group(0), text)
+
+def PE(name: str, fallback: str = "") -> str:
+    if name.startswith("pm_") and _pm_lookup(name):
+        return _pm_lookup(name)
+    if name in EMOJI_IDS:
+        return EMOJI_IDS[name]
+    e = discord.utils.get(bot.emojis, name=name)
+    return str(e) if e else fallback
+
+# Tries each name in order (first pack that has it wins) before falling
+# back to a Unicode glyph. Used so the newer "kreo" icon set is preferred
+# when uploaded, but everything still works with just the older pack, or
+# with neither pack uploaded at all.
+def PEX(names, fallback: str = "") -> str:
+    for n in names:
+        if n.startswith("pm_") and _pm_lookup(n):
+            return _pm_lookup(n)
+        if n in EMOJI_IDS:
+            return EMOJI_IDS[n]
+        e = discord.utils.get(bot.emojis, name=n)
+        if e:
+            return str(e)
+    return fallback
+
+# Leading-glyph swaps applied automatically to every embed title made with
+# make_embed(), so the whole bot picks up the new look in one place instead
+# of editing all 379 call sites individually.
+_PACK_TITLE_SKIN = [
+    ("❌ ", lambda: f"{PEX(['kreo_error', 'alert'], '❌')} "),
+    ("⚠️ ", lambda: f"{PEX(['kreo_error', 'alert'], '⚠️')} "),
+    ("✅ ", lambda: f"{PEX(['kreo_success', 'verified'], '✅')} "),
+    ("💰 ", lambda: f"{PE('cashtreasure', '💰')} "),
+    ("💵 ", lambda: f"{PE('cashtreasure', '💵')} "),
+    ("🏪 ", lambda: f"{PEX(['kreo_server', 'store'], '🏪')} "),
+    ("🛒 ", lambda: f"{PE('store', '🛒')} "),
+    ("📶 ", lambda: f"{PEX(['kreo_ping', 'onlineping'], '📶')} "),
+    ("ℹ️ ", lambda: f"{PE('kreo_info', 'ℹ️')} "),
+    ("⚙️ ", lambda: f"{PE('kreo_config', '⚙️')} "),
+    ("👤 ", lambda: f"{PEX(['kreo_user', 'discordmembers'], '👤')} "),
+    ("📊 ", lambda: f"{PEX(['kreo_stats', 'stats'], '📊')} "),
+    ("🔍 ", lambda: f"{PE('kreo_search', '🔍')} "),
+    ("🖥️ ", lambda: f"{PEX(['kreo_server', 'discordlogo'], '🖥️')} "),
+    ("👑 ", lambda: f"{PE('kreo_crown', '👑')} "),
+    ("🛡️ ", lambda: f"{PE('kreo_shield', '🛡️')} "),
+    ("🚀 ", lambda: f"{PEX(['kreo_rocket', 'ngnitroboost'], '🚀')} "),
+    ("🔗 ", lambda: f"{PEX(['kreo_link', 'linkdosya'], '🔗')} "),
+    ("✨ ", lambda: f"{PE('kreo_sparkles', '✨')} "),
+    ("🗑️ ", lambda: f"{PE('kreo_trash', '🗑️')} "),
+    ("🔊 ", lambda: f"{PE('kreo_voice', '🔊')} "),
+    ("⭐ ", lambda: f"{PE('kreo_favourite', '⭐')} "),
+    ("🎫 ", lambda: f"{PE('ticketS2l', '🎫')} "),
+    ("🪙 ", lambda: f"{PE('ltc', '🪙')} "),
+    ("💳 ", lambda: f"{PE('card', '💳')} "),
+    ("🏦 ", lambda: f"{PE('bankTransfer', '🏦')} "),
+    ("⏳ ", lambda: f"{PE('loading', '⏳')} "),
+    ("⏰ ", lambda: f"{PE('pclock68', '⏰')} "),
+    ("🧹 ", lambda: f"{PE('cleaningbroom15', '🧹')} "),
+    ("🔹 ", lambda: f"{PE('blue_dot', '🔹')} "),
+    ("➡️ ", lambda: f"{PE('arrowr', '➡️')} "),
+    ("🎁 ", lambda: f"{PE('Gift', '🎁')} "),
+    ("🎉 ", lambda: f"{PE('Gift', '🎉')} "),
+    ("📦 ", lambda: f"{PE('restock', '📦')} "),
+    ("🔄 ", lambda: f"{PE('restock', '🔄')} "),
+    ("📋 ", lambda: f"{PE('rules1', '📋')} "),
+    ("📜 ", lambda: f"{PE('rules1', '📜')} "),
+    ("🎯 ", lambda: f"{PE('rpc_target', '🎯')} "),
+    ("💧 ", lambda: f"{PE('drop', '💧')} "),
+]
+
+def _skin_title(title):
+    if not isinstance(title, str):
+        return title
+    for glyph, repl in _PACK_TITLE_SKIN:
+        if title.startswith(glyph):
+            return repl() + title[len(glyph):]
+    return title
+
+# ── Global emoji skin ────────────────────────────────────────────────────────
+# Every outgoing message (plain text, embeds, Components-V2 text like /vouch,
+# DMs, interaction replies) goes through discord's HTTP layer. We swap common
+# Unicode glyphs for the custom emojis right there, so no command needs editing.
+# Button/select labels are never touched (Discord can't render custom emojis there).
+_GLYPH_EMOJI = [
+    ("➡️", "arrowr"), ("☑️", "verified"), ("✅", "verified"), ("🛒", "store"), ("🏪", "store"),
+    ("💰", "cashtreasure"), ("💵", "cashtreasure"), ("📶", "onlineping"),
+    ("📋", "rules1"), ("📜", "rules1"), ("📊", "stats"), ("🪙", "ltc"), ("🎫", "ticketS2l"),
+    ("💳", "card"), ("🏦", "bankTransfer"), ("⏳", "loading"), ("⏰", "pclock68"),
+    ("🧹", "cleaningbroom15"), ("🔹", "blue_dot"), ("🎁", "Gift"), ("🎉", "Gift"),
+    ("📦", "restock"), ("🔄", "restock"), ("🎯", "rpc_target"), ("💧", "drop"),
+    ("🚀", "ngnitroboost"), ("🔗", "linkdosya"), ("👤", "discordmembers"), 
+    ("⚠️", "warn"), ("🔔", "bell"), ("📢", "announce"), ("📰", "news"), ("📌", "pin"), ("ℹ️", "info"),
+    ("🏷️", "emoji_4"), ("❤️", "emoji_13"), ("⚡", "emoji_9"), ("🔥", "emoji_10"), ("⭐", "emoji_11b"), ("❓", "question"), ("👋", "welcome"),
+    ("🌐", "emoji_28"), ("🧩", "emoji_26"), ("⚙️", "emoji_10"), ("😀", "emoji_32"), ("📅", "emoji_17"), ("🤖", "emoji_9"), ("🛠️", "emoji_9"), ("🔒", "emoji_20"), ("🏠", "emoji_31"), 
+    
+    ("↪️", "utlarrowscratch1"), ("🗑️", "cleaningbroom15"), ("🛡️", "Staff"), 
+    ("🔴", "dotred"), ("🟢", "dot"), ("🔷", "blue"), ("🛍️", "store"),
+    ("📄", "rules1"), ("🧾", "rules1"), 
+    ("📈", "stats"), ("💱", "Exch"), ("📑", "copy"), ("📡", "botping"), ("🏓", "ping"), ("🎶", "edm99"), ("🎧", "edm99"), ("💎", "nitro"), ("🎵", "Spotify"),
+    ("✈️", "telegram2"), ("📸", "insta"), ("🌸", "BU_flower"), ("🔐", "S2L_Crypto"),
+]
+_GLYPH_TO_NAME = {g.replace("\ufe0f", ""): n for g, n in _GLYPH_EMOJI}
+
+def _skin_str(t):
+    if not isinstance(t, str) or not t:
+        return t
+    t = _pm_sub(t)                       # premium pack first (when uploaded)
+    for glyph, name in _GLYPH_EMOJI:
+        if glyph in t:
+            emo = EMOJI_IDS.get(name)
+            if emo:
+                t = t.replace(glyph, emo)
+    return t
+
+# ── Auto icons: every title / heading / field / button gets a fitting emoji from YOUR set ──────────
+_TITLE_RULES = [
+    (r"order complete|completed|success|done|saved|updated|enabled|created|recorded|approved", "verified"),
+    (r"warning|error|alert|failed|denied|blocked|invalid|banned|not allowed", "warn"),
+    (r"loading|processing|please wait", "loading"),
+    (r"ping|latency|pong|uptime|bot status|health", "botping"),
+    (r"music|song|party|event|live|voice|dj\b|radio", "edm99"),
+    (r"rank|progress|milestone|top buyers|growth", "stats"),
+    (r"feedback|review|vouch|rating|thank", "verified"),
+    (r"ticket", "ticketS2l"),
+    (r"order|purchase|checkout|cart|buy", "store"),
+    (r"rules|tos|terms|policy", "rules1"),
+    (r"ltc|litecoin|crypto", "ltc"),
+    (r"upi", "inr"),
+    (r"payment|wallet|cashback|balance|invoice", "cashtreasure"),
+    (r"restock|stock|inventory|product|available", "restock"),
+    (r"sale|offer|deal|discount|price", "drop"),
+    (r"stat|leaderboard|top |analytics|report|summary", "stats"),
+    (r"welcome", "welcome"),
+    (r"giveaway|reward|gift|bonus", "Gift"),
+    (r"suggest|idea|announce|notice|news", "announce"),
+    (r"member|user|profile|customer|buyer", "discordmembers"),
+    (r"staff|support|help|mod|admin|role|dealer|seller", "Staff"),
+    (r"invite|join|server|community", "discordlogo"),
+    (r"link|url|website", "linkdosya"),
+    (r"shop|store|catalog|list|panel", "store"),
+    (r"setting|config|log|history|record|setup", "termin59"),
+    (r"time|schedule|remind|ends|expires|date", "pclock68"),
+    (r"target|goal", "rpc_target"),
+]
+_FIELD_RULES = [
+    (r"price|amount|total|paid|cost|cash|balance|earn|spent", "cashtreasure"),
+    (r"product|item|plan|service", "store"),
+    (r"stock|left|quantity|qty|delivery|delivered", "restock"),
+    (r"buyer|user|member|customer|owner|client|author|by$", "discordmembers"),
+    (r"seller|dealer|staff|moderator|admin|claimed|handler", "Staff"),
+    (r"status|state|online", "onlineping"),
+    (r"ltc|address|wallet|crypto", "ltc"),
+    (r"upi", "inr"),
+    (r"payment|method|pay with|card", "card"),
+    (r"time|date|created|joined|ends|expires|age|when|duration|ago", "pclock68"),
+    (r"order|ticket|number|id\b|case|ref", "ticketS2l"),
+    (r"reason|note|comment|details|description|message|rule", "rules1"),
+    (r"warranty|guarantee|verified|proof", "verified"),
+    (r"link|url|channel|invite", "linkdosya"),
+    (r"reward|gift|bonus|cashback|prize|winner", "Gift"),
+    (r"vote|upvote", "likegreen"),
+    (r"ping|latency", "ping"),
+    (r"uptime|response|api", "botping"),
+    (r"rank|progress|milestone|top", "stats"),
+    (r"music|event|party|voice|live", "edm99"),
+    (r"warning|error|issue|problem", "warn"),
+]
+_BUTTON_RULES = [
+    (r"copy", "copy"),
+    (r"ping|latency", "ping"),
+    (r"music|play|event|party|voice", "edm99"),
+    (r"close|delete|clear|remove|purge", "cleaningbroom15"),
+    (r"claim|confirm|accept|approve|submit|done|complete|save|verify|rate|feedback", "verified"),
+    (r"cancel|deny|decline|reject|no\b|downvote", "dislikerk"),
+    (r"upvote|vouch|yes\b", "likegreen"),
+    (r"notify|remind|alert|bell", "bell"),
+    (r"upi", "inr"),
+    (r"ltc|litecoin", "ltc"),
+    (r"pay|card", "card"),
+    (r"buy|shop|store|order|purchase|cart", "store"),
+    (r"ticket|support|help", "ticketS2l"),
+    (r"tos|terms|rules", "rules1"),
+    (r"join|server|invite", "discordlogo"),
+    (r"link|open|website", "linkdosya"),
+    (r"refresh|reload|restock|update", "restock"),
+    (r"next|forward|continue", "arrowr"),
+    (r"back|previous|prev", "utlarrowscratch1"),
+    (r"stat|leaderboard|top", "stats"),
+    (r"gift|giveaway|reward", "Gift"),
+    (r"staff|mod|admin", "Staff"),
+]
+_HEAD_RE = _re.compile(r"^(#{1,3} )([A-Za-z0-9].*)$", _re.M)
+
+def _auto_icon(text, rules):
+    """Put a fitting custom emoji in front of plain text (never touches text that already starts with one)."""
+    if not isinstance(text, str) or not text or not text[0].isalnum():
+        return text
+    low = text.lower()
+    for pat, name in rules:
+        if _re.search(pat, low):
+            emo = EMOJI_IDS.get(name)
+            return f"{emo} {text}" if emo else text
+    return text
+
+def _auto_headings(text):
+    if not isinstance(text, str) or "#" not in text:
+        return text
+    return _HEAD_RE.sub(lambda m: m.group(1) + _auto_icon(m.group(2), _TITLE_RULES), text)
+
+def _emoji_dict_for(label, rules):
+    low = str(label or "").lower()
+    for pat, name in rules:
+        if _re.search(pat, low):
+            m = _re.match(r"<(a?):(\w+):(\d+)>", EMOJI_IDS.get(name, ""))
+            if m:
+                return {"name": m.group(2), "id": m.group(3), "animated": bool(m.group(1))}
+            return None
+    return None
+
+
+def _skin_emoji_field(d):
+    """Swap a button / select-option emoji ({'name': '📋'}) for the custom one."""
+    e = d.get("emoji")
+    if not isinstance(e, dict) or e.get("id"):
+        return
+    base = str(e.get("name", "")).replace("\ufe0f", "")
+    pm_str = _pm_lookup(_PM_GLYPH[base]) if base in _PM_GLYPH else None
+    name = _GLYPH_TO_NAME.get(base)
+    m = _re.match(r"<(a?):(\w+):(\d+)>", pm_str or (EMOJI_IDS.get(name, "") if name else ""))
+    if m:
+        d["emoji"] = {"name": m.group(2), "id": m.group(3), "animated": bool(m.group(1))}
+
+def _skin_components(comps):
+    for c in comps or []:
+        if not isinstance(c, dict):
+            continue
+        if c.get("type") == 2 and not c.get("emoji") and c.get("label"):
+            _ed = _emoji_dict_for(c["label"], _BUTTON_RULES)
+            if _ed:
+                c["emoji"] = _ed
+        _skin_emoji_field(c)
+        for _o in c.get("options") or []:
+            if isinstance(_o, dict):
+                if not _o.get("emoji") and _o.get("label"):
+                    _ed = _emoji_dict_for(_o["label"], _BUTTON_RULES + _TITLE_RULES)
+                    if _ed:
+                        _o["emoji"] = _ed
+                _skin_emoji_field(_o)
+        if c.get("type") == 10 and isinstance(c.get("content"), str):
+            c["content"] = _skin_str(_auto_headings(c["content"]))
+        sub = c.get("components")
+        if isinstance(sub, list):
+            _skin_components(sub)
+        acc = c.get("accessory")
+        if isinstance(acc, dict):
+            _skin_components([acc])
+
+# Plain status messages ("❌ Usage: ...", "✅ Done") are turned into clean branded
+# embeds automatically, so every command reply looks consistent.
+_STATUS_STYLE = {
+    "❌": ("❌ Error", 0xED4245), "🚫": ("🚫 Not Allowed", 0xED4245),
+    "✅": ("✅ Success", 0x57F287), "☑️": ("✅ Success", 0x57F287),
+    "⚠️": ("⚠️ Warning", 0xFEE75C), "⚠": ("⚠️ Warning", 0xFEE75C),
+    "⏳": ("⏳ Please Wait", 0x5865F2), "ℹ️": ("ℹ️ Info", 0x5865F2), "ℹ": ("ℹ️ Info", 0x5865F2),
+}
+
+def _status_to_embed(p, patch=False):
+    c = p.get("content")
+    if not isinstance(c, str) or p.get("embeds") or (p.get("flags") or 0) & 32768:
+        return
+    t = c.strip()
+    for glyph, (title, color) in _STATUS_STYLE.items():
+        if t.startswith(glyph):
+            body = t[len(glyph):].lstrip(" \t:-—\n")
+            if not body or len(body) > 3800:
+                return
+            p["embeds"] = [{"title": title, "description": body, "color": color,
+                            "footer": {"text": SHOP_NAME}}]
+            if patch:
+                p["content"] = None
+            else:
+                p.pop("content", None)
+            return
+
+def _skin_message_payload(p, patch=False):
+    if not isinstance(p, dict):
+        return
+    _status_to_embed(p, patch)
+    if isinstance(p.get("content"), str):
+        p["content"] = _skin_str(p["content"])
+    for e in p.get("embeds") or []:
+        if not isinstance(e, dict):
+            continue
+        # Uniform branding on EVERY content embed: shop name + logo on top,
+        # a timestamp, and the logo in the footer (image-only gallery embeds are skipped).
+        if e.get("title") or e.get("description") or e.get("fields"):
+            if not e.get("author"):
+                e["author"] = {"name": SHOP_NAME}
+                if PANEL_LOGO_URL:
+                    e["author"]["icon_url"] = PANEL_LOGO_URL
+            if not e.get("timestamp"):
+                e["timestamp"] = discord.utils.utcnow().isoformat()
+            if isinstance(e.get("footer"), dict) and PANEL_LOGO_URL and not e["footer"].get("icon_url"):
+                e["footer"]["icon_url"] = PANEL_LOGO_URL
+        if isinstance(e.get("title"), str):
+            e["title"] = _auto_icon(e["title"], _TITLE_RULES)
+        if isinstance(e.get("description"), str):
+            e["description"] = _auto_headings(e["description"])
+        for k in ("title", "description"):
+            if isinstance(e.get(k), str):
+                e[k] = _skin_str(e[k])
+        for f in e.get("fields") or []:
+            if isinstance(f, dict):
+                f["name"] = _skin_str(_auto_icon(f.get("name"), _FIELD_RULES))
+                f["value"] = _skin_str(f.get("value"))
+    _skin_components(p.get("components"))
+    if isinstance(p.get("data"), dict):
+        _skin_message_payload(p["data"], patch)
+
+_SKIN_ROUTES = ("/channels/{channel_id}/messages", "/webhooks/", "/interactions/")
+_orig_http_request = discord.http.HTTPClient.request
+
+async def _skin_http_request(self, route, *args, **kwargs):
+    try:
+        if route.method in ("POST", "PATCH") and route.path.startswith(_SKIN_ROUTES):
+            _skin_message_payload(kwargs.get("json"), route.method == "PATCH")
+            for part in kwargs.get("form") or []:
+                if isinstance(part, dict) and part.get("name") == "payload_json" \
+                        and isinstance(part.get("value"), str):
+                    import json as _jsonmod
+                    obj = _jsonmod.loads(part["value"])
+                    _skin_message_payload(obj, route.method == "PATCH")
+                    part["value"] = _jsonmod.dumps(obj, separators=(",", ":"))
+    except Exception:
+        pass
+    return await _orig_http_request(self, route, *args, **kwargs)
+
+discord.http.HTTPClient.request = _skin_http_request
+
+# Slash-command replies, followups and webhook sends do NOT go through
+# HTTPClient.request: they use the webhook adapter, so patch that too.
+try:
+    from discord.webhook.async_ import AsyncWebhookAdapter as _AWA
+    _orig_awa_request = _AWA.request
+
+    async def _skin_awa_request(self, route, *args, **kwargs):
+        try:
+            if route.method in ("POST", "PATCH"):
+                _skin_message_payload(kwargs.get("payload"), route.method == "PATCH")
+                for part in kwargs.get("multipart") or []:
+                    if isinstance(part, dict) and part.get("name") == "payload_json" \
+                            and isinstance(part.get("value"), str):
+                        import json as _jsonmod
+                        obj = _jsonmod.loads(part["value"])
+                        _skin_message_payload(obj, route.method == "PATCH")
+                        part["value"] = _jsonmod.dumps(obj, separators=(",", ":"))
+        except Exception:
+            pass
+        return await _orig_awa_request(self, route, *args, **kwargs)
+
+    _AWA.request = _skin_awa_request
+except Exception as _e:
+    print(f"[emoji-skin] webhook adapter patch skipped: {_e}")
+
+_INLINE_SKIN = {"➡️": ("arrowr", "➡️"), "📋": ("rules1", "📋"), "🪙": ("ltc", "🪙"),
+                "🎫": ("ticketS2l", "🎫"), "💳": ("card", "💳"), "⏳": ("loading", "⏳"),
+                "🎁": ("Gift", "🎁"), "📦": ("restock", "📦"), "🎯": ("rpc_target", "🎯")}
+
+def _skin_text(text):
+    """Swap common glyphs inside embed text for the custom emojis."""
+    if not isinstance(text, str):
+        return text
+    for glyph, (name, fb) in _INLINE_SKIN.items():
+        if glyph in text:
+            text = text.replace(glyph, PE(name, fb))
+    return text
+
 def make_embed(title=None, description=None, color=discord.Color.blurple(),
                fields=None, footer=None, thumbnail=None, image=None):
+    title = _skin_title(title)
+    description = _skin_text(description)
     embed = discord.Embed(title=title, description=description, color=color)
     if fields:
         for name, value, inline in fields:
-            embed.add_field(name=name, value=value, inline=inline)
+            embed.add_field(name=_skin_title(name), value=_skin_text(value), inline=inline)
     embed.set_footer(text=footer if footer else f"{SHOP_NAME} • Trusted Shop")
     if thumbnail:
         embed.set_thumbnail(url=thumbnail)
@@ -345,7 +926,7 @@ async def _unban(ctx_or_inter, user_id: int, reason: str):
     except discord.Forbidden:
         return await respond(ctx_or_inter, content="❌ Missing **Ban Members** permission.", ephemeral=True)
     add_infraction(guild.id, user_id, author.id, "unban", reason)
-    e = mod_embed(discord.Color.green(), "<:tick:1569433635717644318> Member Unbanned", user=user, moderator=author, reason=reason)
+    e = mod_embed(discord.Color.green(), "✅ Member Unbanned", user=user, moderator=author, reason=reason)
     await respond(ctx_or_inter, embed=e)
     await send_log(guild, e)
 
@@ -439,7 +1020,7 @@ async def _warnings(ctx_or_inter, member: discord.Member):
     docs = list(infractions_col.find({"guild_id": guild.id, "user_id": member.id, "action": "warn"})
                 .sort("timestamp", -1).limit(10))
     if not docs:
-        return await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> {member.mention} has no warnings.")
+        return await respond(ctx_or_inter, content=f"✅ {member.mention} has no warnings.")
     e = discord.Embed(title=f"⚠️ Warnings for {member}", color=discord.Color.yellow())
     for i, d in enumerate(docs, 1):
         mod = guild.get_member(d["mod_id"]) or d["mod_id"]
@@ -452,7 +1033,7 @@ async def _modlogs(ctx_or_inter, member: discord.Member):
     docs = list(infractions_col.find({"guild_id": guild.id, "user_id": member.id})
                 .sort("timestamp", -1).limit(15))
     if not docs:
-        return await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> {member.mention} has no moderation history.")
+        return await respond(ctx_or_inter, content=f"✅ {member.mention} has no moderation history.")
     e = discord.Embed(title=f"📋 Mod Logs for {member}", color=discord.Color.blurple())
     for d in docs:
         mod = guild.get_member(d["mod_id"]) or d["mod_id"]
@@ -462,7 +1043,7 @@ async def _modlogs(ctx_or_inter, member: discord.Member):
 
 async def _userinfo(ctx_or_inter, member: discord.Member):
     roles = [r.mention for r in member.roles if r.name != "@everyone"]
-    e = discord.Embed(title=f"<:user:1569433647906295818> {member}", color=member.color,
+    e = discord.Embed(title=f"👤 {member}", color=member.color,
                       timestamp=datetime.datetime.now(datetime.timezone.utc))
     e.set_thumbnail(url=member.display_avatar.url)
     e.add_field(name="ID", value=member.id)
@@ -479,21 +1060,22 @@ async def _serverinfo(ctx_or_inter):
     if g.icon:
         e.set_thumbnail(url=g.icon.url)
     e.add_field(name="Owner", value=g.owner)
-    e.add_field(name="Members", value=g.member_count)
+    e.add_field(name=f"{PEX(['discordmembers'], '')} Members".strip(), value=g.member_count)
     e.add_field(name="Channels", value=len(g.channels))
     e.add_field(name="Roles", value=len(g.roles))
     e.add_field(name="Created", value=g.created_at.strftime("%Y-%m-%d"))
     await respond(ctx_or_inter, embed=e)
 
 async def _clear(ctx_or_inter, amount: int):
+    broom = PEX(["kreo_trash", "cleaningbroom15"], "🧹")
     if isinstance(ctx_or_inter, discord.Interaction):
         ch = ctx_or_inter.channel
         await ctx_or_inter.response.defer(ephemeral=True)
         deleted = await ch.purge(limit=amount)
-        await ctx_or_inter.followup.send(f"🧹 Deleted {len(deleted)} messages.", ephemeral=True)
+        await ctx_or_inter.followup.send(f"{broom} Deleted {len(deleted)} messages.", ephemeral=True)
     else:
         deleted = await ctx_or_inter.channel.purge(limit=amount + 1)
-        await ctx_or_inter.send(f"🧹 Deleted {len(deleted)-1} messages.", delete_after=5)
+        await ctx_or_inter.send(f"{broom} Deleted {len(deleted)-1} messages.", delete_after=5)
 
 async def _slowmode(ctx_or_inter, seconds: int):
     ch = ctx_or_inter.channel
@@ -546,7 +1128,7 @@ async def _channelcreate(ctx_or_inter, name: str, category_id: int = None):
     except discord.Forbidden:
         return await respond(ctx_or_inter,
             content="❌ **Missing Permissions**\nI need **Manage Channels** permission.", ephemeral=True)
-    e = discord.Embed(title="<a:announcement:1569418535405617255> Channel Created", color=discord.Color.green(),
+    e = discord.Embed(title="📢 Channel Created", color=discord.Color.green(),
                       timestamp=datetime.datetime.now(datetime.timezone.utc))
     e.add_field(name="Channel", value=channel.mention)
     e.add_field(name="Category", value=category.name if category else "None")
@@ -635,7 +1217,7 @@ async def _role_add(ctx_or_inter, member: discord.Member, role: discord.Role):
         return await respond(ctx_or_inter,
             content="❌ **Missing Permissions**\nI need **Manage Roles** and my role must be above the target role.",
             ephemeral=True)
-    await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> Added **{role.name}** to {member.mention}.")
+    await respond(ctx_or_inter, content=f"✅ Added **{role.name}** to {member.mention}.")
 
 async def _role_remove(ctx_or_inter, member: discord.Member, role: discord.Role):
     try:
@@ -644,7 +1226,7 @@ async def _role_remove(ctx_or_inter, member: discord.Member, role: discord.Role)
         return await respond(ctx_or_inter,
             content="❌ **Missing Permissions**\nI need **Manage Roles** and my role must be above the target role.",
             ephemeral=True)
-    await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> Removed **{role.name}** from {member.mention}.")
+    await respond(ctx_or_inter, content=f"✅ Removed **{role.name}** from {member.mention}.")
 
 # ── DM emoji fallback ─────────────────────────────────────────────────────────
 # Custom emojis only show up in DMs for people who are in the server that owns
@@ -661,6 +1243,9 @@ _DM_EMOJI_FALLBACK = {
     "Buyer": "🧑", "sellerITS": "🧑‍💼", "fusionnote": "📝", "Boosters": "🎉",
     "scam": "⚠️", "02_fox_shop_4": "🛍️", "nitro": "💎", "nitro_boost": "💎",
     "Green_dot1": "🟢", "refund": "💸", "start": "🚀", "statusup": "📈", "flower": "🌸",
+    "ltc": "🪙", "inr": "₹", "store": "🏪", "verified": "✅", "alert": "🚨", "loading": "⏳",
+    "robux": "🎮", "insta": "📸", "telegram2": "✈️", "likegreen": "👍", "dislikerk": "👎",
+    "cashtreasure": "💰", "ping": "📶", "onlineping": "📶", "botping": "📶", "arrowr": "➜",
 }
 _CUSTOM_EMOJI_TAG_RE = _re.compile(r"<a?:(\w+):(\d+)>")
 
@@ -668,7 +1253,9 @@ def _dm_safe(text, recipient_id=None):
     """In DMs every custom emoji becomes a normal Unicode emoji."""
     if not isinstance(text, str) or "<" not in text:
         return text
-    return _CUSTOM_EMOJI_TAG_RE.sub(lambda m: _DM_EMOJI_FALLBACK.get(m.group(1), ""), text)
+    _own_ids = {mm.group(1) for mm in _re.finditer(r"<a?:\w+:(\d+)>", " ".join(EMOJI_IDS.values()))}
+    return _CUSTOM_EMOJI_TAG_RE.sub(
+        lambda m: m.group(0) if m.group(2) in _own_ids else _DM_EMOJI_FALLBACK.get(m.group(1), ""), text)
 
 def _dm_safe_embed(e, rid):
     try:
@@ -816,7 +1403,7 @@ def _resolve_emoji_shortcodes(text: str, guild: discord.Guild = None) -> str:
 async def _announce(ctx_or_inter, channel: discord.TextChannel, message: str):
     message = _resolve_emoji_shortcodes(message, channel.guild)
     await channel.send(message)
-    await respond(ctx_or_inter, content=f"<a:announcement:1569418535405617255> Sent to {channel.mention}.")
+    await respond(ctx_or_inter, content=f"📢 Sent to {channel.mention}.")
 
 async def _poll(ctx_or_inter, question: str):
     e = discord.Embed(title="📊 Poll", description=question, color=discord.Color.blurple())
@@ -835,13 +1422,13 @@ async def _report(ctx_or_inter, member: discord.Member, reason: str):
     log_ch_id = cfg.get("log_channel")
     if not log_ch_id:
         return await respond(ctx_or_inter,
-            content="⚠️ No log channel set. Ask an admin to run `/setlogchannel`.", ephemeral=True)
+            content="⚠️ No log channel set. Ask an admin to run `/setup logchannel`.", ephemeral=True)
     ch = guild.get_channel(int(log_ch_id))
     if ch:
         e = mod_embed(discord.Color.red(), "🚨 User Report",
                       reported=member, reported_by=author, reason=reason)
         await ch.send(embed=e)
-    await respond(ctx_or_inter, content="<:tick:1569433635717644318> Report submitted to moderators.", ephemeral=True)
+    await respond(ctx_or_inter, content="✅ Report submitted to moderators.", ephemeral=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  AUTORESPONDER
@@ -862,7 +1449,7 @@ async def _autoresponder_remove(ctx_or_inter, trigger: str):
     guild = get_guild(ctx_or_inter)
     result = autoresponders_col.delete_one({"guild_id": guild.id, "trigger": trigger.lower()})
     if result.deleted_count:
-        await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> Autoresponder for `{trigger}` removed.")
+        await respond(ctx_or_inter, content=f"✅ Autoresponder for `{trigger}` removed.")
     else:
         await respond(ctx_or_inter, content=f"❌ No autoresponder found for `{trigger}`.", ephemeral=True)
 
@@ -870,7 +1457,7 @@ async def _autoresponder_list(ctx_or_inter):
     guild = get_guild(ctx_or_inter)
     docs = list(autoresponders_col.find({"guild_id": guild.id}))
     if not docs:
-        return await respond(ctx_or_inter, content="<:bot_info:1569418584059281528> No autoresponders set for this server.")
+        return await respond(ctx_or_inter, content="ℹ️ No autoresponders set for this server.")
     e = discord.Embed(title="🤖 Autoresponders", color=discord.Color.blurple())
     for doc in docs[:25]:
         e.add_field(name=f"`{doc['trigger']}`", value=doc["response"], inline=False)
@@ -914,7 +1501,7 @@ async def _autopurge_remove(ctx_or_inter, channel: discord.TextChannel):
     guild = get_guild(ctx_or_inter)
     result = autopurge_col.delete_one({"guild_id": guild.id, "channel_id": channel.id})
     if result.deleted_count:
-        await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> Autopurge removed from {channel.mention}.")
+        await respond(ctx_or_inter, content=f"✅ Autopurge removed from {channel.mention}.")
     else:
         await respond(ctx_or_inter, content=f"❌ No autopurge found for {channel.mention}.", ephemeral=True)
 
@@ -922,7 +1509,7 @@ async def _autopurge_list(ctx_or_inter):
     guild = get_guild(ctx_or_inter)
     docs = list(autopurge_col.find({"guild_id": guild.id}))
     if not docs:
-        return await respond(ctx_or_inter, content="<:bot_info:1569418584059281528> No autopurge schedules set.")
+        return await respond(ctx_or_inter, content="ℹ️ No autopurge schedules set.")
     e = discord.Embed(title="🗑️ Autopurge Schedules", color=discord.Color.orange())
     for doc in docs:
         ch = guild.get_channel(doc["channel_id"])
@@ -965,12 +1552,12 @@ async def _stickymessage(ctx_or_inter, channel: discord.TextChannel, message: st
         {"guild_id": guild.id, "sticky_channel": channel.id},
         {"$set": {"sticky_text": message, "sticky_msg_id": None}}, upsert=True
     )
-    sent = await channel.send(f"<:bot_pin:1569418594507296881> {message}")
+    sent = await channel.send(f"📌 {message}")
     config_col.update_one(
         {"guild_id": guild.id, "sticky_channel": channel.id},
         {"$set": {"sticky_msg_id": sent.id}}
     )
-    await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> Sticky message set in {channel.mention}.")
+    await respond(ctx_or_inter, content=f"✅ Sticky message set in {channel.mention}.")
 
 async def _stickyremove(ctx_or_inter, channel: discord.TextChannel):
     guild = get_guild(ctx_or_inter)
@@ -985,7 +1572,7 @@ async def _stickyremove(ctx_or_inter, channel: discord.TextChannel):
         except Exception:
             pass
     config_col.delete_one({"guild_id": guild.id, "sticky_channel": channel.id})
-    await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> Sticky message removed from {channel.mention}.")
+    await respond(ctx_or_inter, content=f"✅ Sticky message removed from {channel.mention}.")
 
 async def _setstatus(ctx_or_inter, status_type: str, *, message: str):
     guild = get_guild(ctx_or_inter)
@@ -998,7 +1585,7 @@ async def _setstatus(ctx_or_inter, status_type: str, *, message: str):
     await bot.change_presence(activity=discord.Activity(type=atype, name=message))
     set_config(guild.id, "bot_status", message)
     set_config(guild.id, "bot_status_type", status_type.lower())
-    await respond(ctx_or_inter, content=f"<:tick:1569433635717644318> Bot status set to **{status_type.title()}** `{message}`.")
+    await respond(ctx_or_inter, content=f"✅ Bot status set to **{status_type.title()}** `{message}`.")
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  AUTO STATUS ROLE
@@ -1138,7 +1725,7 @@ async def _autostatusrole_set(ctx_or_inter, status_text: str, role: discord.Role
         {"$set": {"status_text": status_text, "role_id": role.id}},
         upsert=True,
     )
-    e = discord.Embed(title="<:tick:1569433635717644318> Auto Status Role Configured", color=discord.Color.blurple())
+    e = discord.Embed(title="✅ Auto Status Role Configured", color=discord.Color.blurple())
     e.add_field(name="Required Status Text", value=f"`{status_text}`", inline=False)
     e.add_field(name="Role", value=role.mention, inline=False)
     e.add_field(name="Note", value="Text can appear anywhere in a member's custom status (case-insensitive).", inline=False)
@@ -1149,7 +1736,7 @@ async def _autostatusrole_remove(ctx_or_inter):
     result = autostatusrole_col.delete_one({"guild_id": guild.id})
     _asr_pending_removal.pop(guild.id, None)
     if result.deleted_count:
-        await respond(ctx_or_inter, content="<:tick:1569433635717644318> Auto Status Role configuration removed. The feature is now disabled for this server.")
+        await respond(ctx_or_inter, content="✅ Auto Status Role configuration removed. The feature is now disabled for this server.")
     else:
         await respond(ctx_or_inter, content="❌ Auto Status Role is not configured for this server.", ephemeral=True)
 
@@ -1157,7 +1744,7 @@ async def _autostatusrole_status(ctx_or_inter):
     guild = get_guild(ctx_or_inter)
     cfg = get_autostatusrole_config(guild.id)
     if not cfg:
-        return await respond(ctx_or_inter, content="<:bot_info:1569418584059281528> Auto Status Role is not configured for this server.")
+        return await respond(ctx_or_inter, content="ℹ️ Auto Status Role is not configured for this server.")
     role = guild.get_role(int(cfg["role_id"]))
     role_display = role.mention if role else f"`{cfg['role_id']}` (role deleted — reconfigure with `autostatusrole set`)"
     e = discord.Embed(title="🔎 Auto Status Role — Status", color=discord.Color.blurple())
@@ -1184,9 +1771,9 @@ async def _autostatusrole_check(ctx_or_inter, member: discord.Member):
     e.add_field(name="Member", value=member.mention, inline=False)
     e.add_field(name="Current Status", value=f"`{status_text}`" if status_text else "*No custom status set*", inline=False)
     e.add_field(name="Required Text", value=f"`{cfg['status_text']}`", inline=False)
-    e.add_field(name="Match", value="<:tick:1569433635717644318> Yes" if matches else "❌ No", inline=True)
+    e.add_field(name="Match", value="✅ Yes" if matches else "❌ No", inline=True)
     if role:
-        e.add_field(name="Has Role", value="<:tick:1569433635717644318> Yes" if role in member.roles else "❌ No", inline=True)
+        e.add_field(name="Has Role", value="✅ Yes" if role in member.roles else "❌ No", inline=True)
     await respond(ctx_or_inter, embed=e)
     # A manual check also nudges the reconciliation logic immediately.
     if cfg:
@@ -1196,39 +1783,6 @@ async def _autostatusrole_check(ctx_or_inter, member: discord.Member):
 #  DM ANNOUNCE / DM DELETE
 # ══════════════════════════════════════════════════════════════════════════════
 
-async def _dmannounce(ctx_or_inter, text: str):
-    guild = get_guild(ctx_or_inter)
-    author = get_author(ctx_or_inter)
-    if isinstance(ctx_or_inter, discord.Interaction):
-        await ctx_or_inter.response.defer(ephemeral=True)
-    announce_id = str(uuid.uuid4())[:8].upper()
-    sent_to = []
-    failed = 0
-    expire_at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=3)
-    for member in [m for m in guild.members if not m.bot]:
-        try:
-            msg = await member.send(
-                f"<a:announcement:1569418535405617255> **Announcement from {guild.name}**\n\n{text}\n\n*Announcement ID: `{announce_id}`*"
-            )
-            sent_to.append({"user_id": member.id, "msg_id": msg.id})
-        except Exception:
-            failed += 1
-    dm_announces_col.insert_one({
-        "announce_id": announce_id, "guild_id": guild.id, "author_id": author.id,
-        "text": text, "sent_to": sent_to,
-        "created_at": datetime.datetime.now(datetime.timezone.utc), "expire_at": expire_at,
-    })
-    e = discord.Embed(title="<a:announcement:1569418535405617255> DM Announcement Sent", color=discord.Color.green(),
-                      timestamp=datetime.datetime.now(datetime.timezone.utc))
-    e.add_field(name="Announcement ID", value=f"`{announce_id}`")
-    e.add_field(name="Sent To", value=f"{len(sent_to)} members")
-    e.add_field(name="Failed", value=str(failed))
-    e.set_footer(text=f"Use /dmdelete {announce_id} to delete the DMs")
-    if isinstance(ctx_or_inter, discord.Interaction):
-        await ctx_or_inter.followup.send(embed=e, ephemeral=True)
-    else:
-        await ctx_or_inter.send(embed=e)
-    await send_log(guild, e)
 
 async def _dmdelete(ctx_or_inter, announce_id: str):
     guild = get_guild(ctx_or_inter)
@@ -1336,12 +1890,186 @@ class ImageURLModal(ui.Modal, title="📸 Submit Proof via Image URL"):
                 color=discord.Color.green(), image=url, footer="Proof of delivery — permanent image link"
             ))
         await interaction.response.send_message(
-            embed=make_embed("<:tick:1569433635717644318> Proof Submitted", f"Your proof has been posted to <#{PROOF_CHANNEL_ID}>.", discord.Color.green()),
+            embed=make_embed("✅ Proof Submitted", f"Your proof has been posted to <#{PROOF_CHANNEL_ID}>.", discord.Color.green()),
             ephemeral=True)
         await interaction.channel.send(embed=make_embed(
-            "<:tick:1569433635717644318> Proof Forwarded", f"<@{deal['dealer']}>'s proof has been posted to <#{PROOF_CHANNEL_ID}>.", discord.Color.green()))
+            "✅ Proof Forwarded", f"<@{deal['dealer']}>'s proof has been posted to <#{PROOF_CHANNEL_ID}>.", discord.Color.green()))
         awaiting_proof.pop(interaction.channel.id, None)
         proof_col.delete_one({"channel_id": interaction.channel.id})
+        await _announce_auto_close(interaction.channel)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  SEMI-AUTO BUYING — product ticket → claim → auto deal → seller confirms payment → bot finishes the order
+#  (set AUTO_COMPLETE_DEALS=0 on the host to turn the automatic parts off)
+# ══════════════════════════════════════════════════════════════════════════════
+AUTO_COMPLETE_DEALS = os.getenv("AUTO_COMPLETE_DEALS", "1") != "0"
+
+
+def _money_total(price_text: str, qty: int):
+    """'0.5$' x 3 -> '1.5$' ;  '$2' x 2 -> '$4' ;  returns None if the price can't be read."""
+    m = _re.match(r"^\s*(\D*?)(\d+(?:[.,]\d+)?)(\D*)\s*$", str(price_text or ""))
+    if not m:
+        return None
+    total = float(m.group(2).replace(",", ".")) * max(1, qty)
+    num = f"{total:.2f}".rstrip("0").rstrip(".")
+    return f"{m.group(1)}{num}{m.group(3)}".strip()
+
+
+def _find_shop_product(guild_id: int, text: str):
+    t = str(text or "").strip().lower()
+    if not t:
+        return None
+    p = products_col.find_one({"guild_id": guild_id, "name_lower": t})
+    if p:
+        return p
+    for cand in products_col.find({"guild_id": guild_id}):
+        nl = cand.get("name_lower", "")
+        if nl and (nl in t or t in nl):
+            return cand
+    return None
+
+
+async def _complete_order(guild: discord.Guild, buyer_id: int, seller_id: int, product: str, amount: str,
+                          fallback_channel):
+    """Everything /ordercomplete does: order number + record, 'Order Completed' post, buyer role, feedback DM."""
+    seller = guild.get_member(seller_id)
+    seller_name = seller.display_name if seller else "Seller"
+    if _re.fullmatch(r"\d+(\.\d+)?", str(amount)):
+        amount = f"{amount}$"
+    order_num = _next_order_number(guild.id)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    orders_col.insert_one({"order_num": order_num, "guild_id": guild.id, "seller_id": seller_id, "buyer_id": buyer_id,
+                           "product": product, "amount": amount, "timestamp": now, "source": "ticket"})
+    cfg = get_config(guild.id)
+    order_ch_id = cfg.get("order_channel")
+    order_ch = (guild.get_channel(int(order_ch_id)) or fallback_channel) if order_ch_id else fallback_channel
+    fb_channel_id = cfg.get("feedback_channel", fallback_channel.id)
+    e = discord.Embed(title="☑️ Order Completed", color=0x5865F2, timestamp=now)
+    e.add_field(name=f"🛒 Order Number: #{order_num}", value=(
+        f"↪️ 👤 **Buyer:** <@{buyer_id}>\n↪️ 📦 **Product:** {product}\n↪️ 💵 **Price:** {amount}"), inline=False)
+    if cfg.get("order_banner"):
+        e.set_image(url=cfg["order_banner"])
+    e.set_footer(text=f"Order Completed by {seller_name} • {guild.name}")
+    await order_ch.send(embed=e)
+    buyer = guild.get_member(buyer_id)
+    if buyer and BUYER_ROLE_ID:
+        role = guild.get_role(BUYER_ROLE_ID)
+        if role and role not in buyer.roles:
+            try:
+                await buyer.add_roles(role, reason=f"Auto-assigned after order #{order_num}")
+            except Exception:
+                pass
+    dm_ok = False
+    if buyer:
+        fb_view = FeedbackView(order_num=order_num, product=product, amount=amount, seller_name=seller_name,
+                               seller_id=seller_id, buyer_id=buyer_id, feedback_channel_id=fb_channel_id, guild_id=guild.id)
+        try:
+            dm = await buyer.send(embed=_build_feedback_request(guild, product, amount, seller_name, order_num), view=fb_view)
+            _remember_feedback_request(dm.id, fb_view)
+            dm_ok = True
+        except discord.Forbidden:
+            pass
+    return order_num, dm_ok
+
+
+async def _announce_auto_close(channel):
+    """Order finished: tell everyone, then the ticket saves its transcript and deletes itself."""
+    if not (AUTO_COMPLETE_DEALS and TICKET_AUTO_DELETE_SECONDS > 0):
+        return
+    try:
+        await channel.send(embed=make_embed(
+            "✅ Order Complete",
+            f"Thank you! The transcript is being saved and this ticket will be **deleted in {TICKET_AUTO_DELETE_SECONDS} seconds**.",
+            discord.Color.green()))
+    except Exception:
+        pass
+    _auto_finish_ticket(channel)
+
+
+async def _auto_deal_on_claim(interaction: discord.Interaction):
+    """A seller claimed a Buy ticket that has a known product -> post the deal proposal automatically."""
+    if not AUTO_COMPLETE_DEALS:
+        return
+    ch = interaction.channel
+    t = tickets_col.find_one({"channel_id": ch.id}) or {}
+    if t.get("ticket_type") != "buy" or not t.get("product"):
+        return
+    if proposals_col.find_one({"channel_id": ch.id}) or deals_col.find_one({"channel_id": ch.id}):
+        return
+    prod = _find_shop_product(interaction.guild.id, t["product"])
+    if not prod:
+        return
+    digits = _re.search(r"\d+", str(t.get("quantity", "1")))
+    qty = max(1, min(1000, int(digits.group()))) if digits else 1
+    stock = prod.get("stock")
+    if stock is not None and stock < qty:
+        return await ch.send(embed=make_embed("⚠️ Not Enough Stock",
+            f"The buyer wants **{qty}x {prod['name']}** but only **{max(stock, 0)}** are in stock. Use `/deal` to set a custom deal.",
+            discord.Color.orange()))
+    amount = _money_total(prod.get("price", ""), qty)
+    if not amount:
+        return
+    buyer = interaction.guild.get_member(t["owner_id"])
+    if not buyer:
+        return
+    name = prod["name"] + (f" x{qty}" if qty > 1 else "")
+    proposals_col.update_one({"channel_id": ch.id}, {"$set": {
+        "channel_id": ch.id, "buyer_id": buyer.id, "dealer_id": interaction.user.id, "product": name, "amount": amount,
+        "qty": qty, "product_key": prod.get("name_lower", "")}}, upsert=True)
+    await ch.send(content=f"<@{buyer.id}>", embed=make_embed(
+        title="📝 Deal Proposal",
+        description=f"<@{buyer.id}>, your order was filled in automatically. Please check it and confirm.",
+        color=discord.Color.orange(),
+        fields=[("👤 Buyer", f"<@{buyer.id}>", True), ("🏪 Dealer", f"<@{interaction.user.id}>", True),
+                ("🔹 Product", name, False), ("💵 Amount", amount, False)],
+        footer="Only the buyer can confirm or cancel this deal."), view=DealConfirmView())
+
+
+def _is_deal_dealer(user, deal) -> bool:
+    return bool(deal) and (user.id == deal.get("dealer") or is_head_dealer(user))
+
+
+class DealerPaymentView(ui.View):
+    """Seller presses this once the money arrived."""
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @ui.button(label="Payment Received", emoji="💰", style=discord.ButtonStyle.success, custom_id="deal_payment_received")
+    async def received(self, interaction: discord.Interaction, button: ui.Button):
+        deal = deals_col.find_one({"channel_id": interaction.channel.id})
+        if not deal:
+            return await interaction.response.send_message("❌ No active deal in this channel.", ephemeral=True)
+        if not _is_deal_dealer(interaction.user, deal):
+            return await interaction.response.send_message("❌ Only the seller of this deal can confirm the payment.", ephemeral=True)
+        deals_col.update_one({"channel_id": interaction.channel.id}, {"$set": {"paid": True}})
+        await interaction.response.edit_message(embed=make_embed(
+            "💰 Payment Confirmed", f"Confirmed by <@{interaction.user.id}>.\nPress **Delivered** after the item has been handed over.",
+            discord.Color.green()), view=DealerDeliveryView())
+        await interaction.channel.send(content=f"<@{deal['buyer']}>", embed=make_embed(
+            "✅ Payment Confirmed", f"Thanks! <@{deal['dealer']}> will deliver your **{deal['product']}** now.", discord.Color.green()))
+
+
+class DealerDeliveryView(ui.View):
+    """Seller presses this after delivering — the buyer is then asked to confirm and the bot finishes everything."""
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @ui.button(label="Delivered", emoji="📦", style=discord.ButtonStyle.primary, custom_id="deal_delivered")
+    async def delivered(self, interaction: discord.Interaction, button: ui.Button):
+        deal = deals_col.find_one({"channel_id": interaction.channel.id})
+        if not deal:
+            return await interaction.response.send_message("❌ No active deal in this channel.", ephemeral=True)
+        if not _is_deal_dealer(interaction.user, deal):
+            return await interaction.response.send_message("❌ Only the seller of this deal can mark it delivered.", ephemeral=True)
+        await interaction.response.edit_message(embed=make_embed(
+            "📦 Delivery Sent", "Waiting for the buyer to confirm they received the item.", discord.Color.blurple()), view=None)
+        await interaction.channel.send(content=f"<@{deal['buyer']}>", embed=make_embed(
+            title="🛒 Delivery Confirmation Required",
+            description=f"<@{deal['buyer']}>, please confirm you received your item.",
+            color=discord.Color.blurple(),
+            fields=[("🔹 Product", deal["product"], True), ("💵 Amount", deal["amount"], True)],
+            footer="Click 'Confirm Delivery' once you've received your product."), view=PostDealConfirmView())
 
 
 class ProofChoiceView(ui.View):
@@ -1397,14 +2125,16 @@ class PaymentChoiceView(ui.View):
         if not upi_data:
             return await interaction.response.send_message(
                 embed=make_embed("❌ UPI Not Set", "The dealer has not set a UPI address.", discord.Color.red()), ephemeral=True)
+        qr_file, qr_img = _upi_qr_parts(upi_data)
         embed = make_embed(
-            title="<:cc:1569418618997973006> UPI Payment Details", description="Please pay using the UPI details below.",
+            title="💳 UPI Payment Details", description="Please pay using the UPI details below.",
             color=discord.Color.blue(),
-            fields=[("<:blue_box:1569418546851877015> Product", deal["product"], True), ("<:cash:1569418614069665812> Amount", deal["amount"], True),
-                    ("<:money_2:1569418700065349744> UPI ID", f"`{upi_data['upi_id']}`", False)],
-            footer="Scan the QR code or copy the UPI ID to pay.", image=upi_data.get("image_url")
+            fields=[("🔹 Product", deal["product"], True), ("💵 Amount", deal["amount"], True),
+                    ("💰 UPI ID", f"`{upi_data['upi_id']}`", False)],
+            footer="Scan the QR code or copy the UPI ID to pay.", image=qr_img
         )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.response.send_message(embed=embed, view=_copy_view(upi=upi_data.get("upi_id")), ephemeral=True,
+                                                **({"file": qr_file} if qr_file else {}))
 
     @ui.button(label="🪙 Pay via LTC", style=discord.ButtonStyle.secondary, custom_id="persistent_pay_ltc")
     async def pay_ltc(self, interaction: discord.Interaction, button: ui.Button):
@@ -1418,13 +2148,13 @@ class PaymentChoiceView(ui.View):
         deals_col.update_one({"channel_id": interaction.channel.id}, {"$set": {"payment": "LTC"}})
         dealer_ltc = get_dealer_ltc(deal["dealer"])
         embed = make_embed(
-            title="<a:LTC:1569418527817990204> LTC Payment Details", description="Please send LTC to the address below.",
+            title="🪙 LTC Payment Details", description="Please send LTC to the address below.",
             color=discord.Color.gold(),
-            fields=[("<:blue_box:1569418546851877015> Product", deal["product"], True), ("<:cash:1569418614069665812> Amount", deal["amount"], True),
-                    ("<a:LTC:1569418527817990204> LTC Address", f"{dealer_ltc}", False)],
+            fields=[("🔹 Product", deal["product"], True), ("💵 Amount", deal["amount"], True),
+                    ("🪙 LTC Address", f"{dealer_ltc}", False)],
             footer="Send exact amount and send screenshot once payment is sent."
         )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.response.send_message(embed=embed, view=_copy_view(ltc=dealer_ltc), ephemeral=True)
 
 
 class PostDealConfirmView(ui.View):
@@ -1447,15 +2177,15 @@ class PostDealConfirmView(ui.View):
         deals_col.delete_one({"channel_id": interaction.channel.id})
         active_deals.pop(interaction.channel.id, None)
         vouch_embed = make_embed(
-            title="<a:Boosters:1569418520687808533> Thank You For Your Purchase!",
-            description=(f"<@{deal['buyer']}> thanks for buying **{deal['product']}** from us!\nPlease vouch us — no vouch = no warranty."),
+            title="🚀 Thank You For Your Purchase!",
+            description=(f"<@{deal['buyer']}> thanks for buying **{deal['product']}** from us!\nPlease vouch us!"),
             color=discord.Color.green(),
-            fields=[("<a:fusionnote:1569418670982037737> Vouch Text", f"+rep <@{deal['dealer']}> | Legit Got **{deal['product']}** in {deal['amount']} | {deal.get('payment', 'N/A')} • TYSM", False),
-                    ("<a:announcement:1569418535405617255> Vouch Channel", f"<#{VOUCH_CHANNEL_ID}>", False)],
+            fields=[("📝 Vouch Text", f"+rep <@{deal['dealer']}> | Legit Got **{deal['product']}** in {deal['amount']} | {deal.get('payment', 'N/A')} • TYSM", False),
+                    ("📢 Vouch Channel", f"<#{VOUCH_CHANNEL_ID}>", False)],
             footer="We appreciate your trust!"
         )
         await interaction.response.edit_message(
-            embed=make_embed("<:tick:1569433635717644318> Delivery Confirmed", "You've confirmed receiving the product.", discord.Color.green()), view=None)
+            embed=make_embed("✅ Delivery Confirmed", "You've confirmed receiving the product.", discord.Color.green()), view=None)
         _vmsg = await interaction.channel.send(embed=vouch_embed, view=LeaveVouchView())
         try:
             vouch_requests_col.insert_one({
@@ -1467,6 +2197,21 @@ class PostDealConfirmView(ui.View):
         _queue_followup(interaction.guild.id, deal["buyer"], deal["product"],
                         f"+rep <@{deal['dealer']}> | Legit Got **{deal['product']}** in {deal['amount']} | {deal.get('payment', 'N/A')} • TYSM")
         await send_html_transcript(interaction.channel, deal["buyer"])
+        if AUTO_COMPLETE_DEALS:
+            try:
+                _num_done, _dm_ok = await _complete_order(interaction.guild, deal["buyer"], deal["dealer"],
+                                                          deal["product"], deal["amount"], interaction.channel)
+                if deal.get("product_key") and deal.get("qty"):          # take the sold items off the stock
+                    _p = products_col.find_one({"guild_id": interaction.guild.id, "name_lower": deal["product_key"]})
+                    if _p and _p.get("stock") is not None:
+                        products_col.update_one({"_id": _p["_id"]}, {"$set": {"stock": max(0, _p["stock"] - int(deal["qty"]))}})
+                        await _refresh_product_cards(interaction.guild.id, deal["product_key"])
+                await interaction.channel.send(embed=make_embed("🧾 Order Recorded",
+                    f"Order **#{_num_done}** was posted and a feedback request was sent to the buyer"
+                    + ("." if _dm_ok else " (their DMs are closed — they can still rate from the vouch message)."),
+                    discord.Color.green()))
+            except Exception as _ex:
+                print(f"⚠️ auto order complete failed: {type(_ex).__name__}: {_ex}")
         awaiting_proof[interaction.channel.id] = deal
         proof_col.update_one(
             {"channel_id": interaction.channel.id},
@@ -1478,7 +2223,7 @@ class PostDealConfirmView(ui.View):
                 f"<@{deal['dealer']}>, please choose how you would like to submit your delivery proof.",
                 discord.Color.orange(),
                 fields=[("🔗 Image URL (Manual — Permanent)", "Already have an imgbb/imgur link? Paste it directly.", False),
-                        ("🖼️ Direct Upload (Auto-Convert <:tick:1569433635717644318>)", "Send any image attachment — the bot will **automatically upload it to imgbb.com**.", False)],
+                        ("🖼️ Direct Upload (Auto-Convert ✅)", "Send any image attachment — the bot will **automatically upload it to imgbb.com**.", False)],
                 footer="Both methods produce a permanent proof link."
             ), view=ProofChoiceView())
 
@@ -1505,6 +2250,77 @@ class PostDealConfirmView(ui.View):
             ephemeral=True)
 
 
+def _compress_qr(data: bytes) -> bytes:
+    """Shrink a QR image (<=900px, PNG) so it can be stored safely in the database."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    im.thumbnail((900, 900))
+    out = io.BytesIO()
+    im.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+async def _qr_bytes_from(att=None, url=None):
+    try:
+        if att is not None:
+            data = await att.read()
+        else:
+            async with aiohttp.ClientSession() as sess:
+                async with sess.get(url, timeout=aiohttp.ClientTimeout(total=12)) as r:
+                    if r.status != 200:
+                        return None
+                    data = await r.read()
+        return _compress_qr(data)
+    except Exception as ex:
+        print(f"[upi] could not read QR image: {ex!r}")
+        return None
+
+async def _save_upi_details(dealer_id: int, upi_id: str, att=None, url=None):
+    """Stores the UPI ID + the QR image ITSELF in the database (links expire, stored images don't)."""
+    data = await _qr_bytes_from(att, url)
+    link = (await _proof_upload_all([att]))[0] if att is not None else url
+    upi_col.update_one({"dealer_id": dealer_id}, {"$set": {
+        "upi_id": upi_id, "image_url": link,
+        "image_b64": base64.b64encode(data).decode() if data else None}}, upsert=True)
+    return data is not None
+
+def _upi_qr_parts(upi_data: dict):
+    """-> (discord.File or None, image url for the embed). Prefers the stored image over any link."""
+    b64 = (upi_data or {}).get("image_b64")
+    if b64:
+        try:
+            f = discord.File(io.BytesIO(base64.b64decode(b64)), filename="upi_qr.png")
+            return f, "attachment://upi_qr.png"
+        except Exception:
+            pass
+    return None, (upi_data or {}).get("image_url")
+
+
+class CopyPayButton(ui.DynamicItem[ui.Button], template=r"paycopy:(?P<kind>ltc|upi):(?P<val>.+)"):
+    """Tap -> the bot replies (only to you) with JUST the address / UPI ID, so it is easy to copy.
+    The value lives inside the button's custom_id, so it keeps working after a restart."""
+    def __init__(self, kind: str, val: str):
+        super().__init__(ui.Button(
+            label="Copy LTC Address" if kind == "ltc" else "Copy UPI ID",
+            emoji="📋", style=discord.ButtonStyle.secondary, custom_id=f"paycopy:{kind}:{val}"))
+        self.kind, self.val = kind, val
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: ui.Button, match):
+        return cls(match["kind"], match["val"])
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_message(self.val, ephemeral=True)
+
+
+def _copy_view(ltc: str = None, upi: str = None):
+    """A view with Copy buttons for whichever payment details are given (None if nothing fits)."""
+    v = ui.View(timeout=None)
+    for kind, val in (("ltc", ltc), ("upi", upi)):
+        if val and len(f"paycopy:{kind}:{val}") <= 100:
+            v.add_item(CopyPayButton(kind, val))
+    return v if len(v.children) else None
+
+
 class VouchCopyView(ui.LayoutView):
     """Components V2 layout for the .vouch command.
 
@@ -1521,21 +2337,20 @@ class VouchCopyView(ui.LayoutView):
 
         # ── Header ────────────────────────────────────────────────────────────
         container.add_item(ui.TextDisplay(
-            f"# <a:blueverify:1569418575574212860> Thanks For Purchasing From {SHOP_NAME}\n"
-            f"-# <a:65023lightning:1569418512831619187> Your order is complete — just one last step!"))
+            f"# ☑️ Thanks For Purchasing From {SHOP_NAME}\n"
+            f"-# ⚡ Your order is complete — just one last step!"))
         container.add_item(ui.Separator(spacing=discord.SeparatorSpacing.large))
 
         # ── Vouch text ────────────────────────────────────────────────────────
         container.add_item(ui.TextDisplay(
-            f"### <a:blue_fire:1569418551742308503> Your Vouch\n"
+            f"### 🔥 Your Vouch\n"
             f"```\n{vouch_text}\n```"))
 
         # ── Steps ─────────────────────────────────────────────────────────────
         container.add_item(ui.TextDisplay(
-            f"### <:cart:1569418599381340360> How To Vouch\n"
-            f"<a:ARROW_2:1569418515943784618> **1.** Tap **Copy Vouch Text** below\n"
-            f"<a:ARROW_2:1569418515943784618> **2.** Paste it in <#{VOUCH_CHANNEL_ID}>\n"
-            f"-# ⚠️ No vouch = no warranty"))
+            f"### 🛒 How To Vouch\n"
+            f"➡️ **1.** Tap **Copy Vouch Text** below\n"
+            f"➡️ **2.** Paste it in <#{VOUCH_CHANNEL_ID}>"))
 
         copy_button = ui.Button(
             label="Copy Vouch Text", emoji="📋",
@@ -1550,7 +2365,7 @@ class VouchCopyView(ui.LayoutView):
         # ── Server invite ─────────────────────────────────────────────────────
         if SERVER_INVITE_LINK:
             container.add_item(ui.TextDisplay(
-                f"### <a:announcement:1569418535405617255> Not In The Server Yet?\n"
+                f"### 📢 Not In The Server Yet?\n"
                 "Join using the button below so you can leave your vouch."))
             link_row = ui.ActionRow()
             link_row.add_item(ui.Button(label="Join Server", emoji="🔗",
@@ -1558,11 +2373,11 @@ class VouchCopyView(ui.LayoutView):
             container.add_item(link_row)
         else:
             container.add_item(ui.TextDisplay(
-                f"### <a:announcement:1569418535405617255> Not In The Server Yet?\n"
+                f"### 📢 Not In The Server Yet?\n"
                 "*(Server link not configured — set the SERVER_INVITE_LINK secret)*"))
 
         container.add_item(ui.TextDisplay(
-            f"-# <:BlueStar:1569418518062039161> {SHOP_NAME} • Thank you for your trust"))
+            f"-# ⭐ {SHOP_NAME} • Thank you for your trust"))
 
         self.add_item(container)
 
@@ -1594,18 +2409,21 @@ class DealConfirmView(ui.View):
             "dealer": proposal["dealer_id"], "product": proposal["product"],
             "amount": proposal["amount"], "confirmed": False
         }
+        for _k in ("qty", "product_key"):
+            if _k in proposal:
+                deal_doc[_k] = proposal[_k]
         deals_col.update_one({"channel_id": interaction.channel.id}, {"$set": deal_doc}, upsert=True)
         active_deals[interaction.channel.id] = deal_doc
         proposals_col.delete_one({"channel_id": interaction.channel.id})
         deal_embed = make_embed(
-            title="<:tick:1569433635717644318> Deal Confirmed", description="The buyer has confirmed the deal details. Please send payment.",
+            title="✅ Deal Confirmed", description="The buyer has confirmed the deal details. Please send payment.",
             color=discord.Color.green(),
-            fields=[("<:user:1569433647906295818> Buyer", f"<@{proposal['buyer_id']}>", True), ("<:sellerITS:1569433623613018172> Dealer", f"<@{proposal['dealer_id']}>", True),
-                    ("<:blue_box:1569418546851877015> Product", proposal["product"], False), ("<:cash:1569418614069665812> Amount", proposal["amount"], False)],
+            fields=[("👤 Buyer", f"<@{proposal['buyer_id']}>", True), ("🏪 Dealer", f"<@{proposal['dealer_id']}>", True),
+                    ("🔹 Product", proposal["product"], False), ("💵 Amount", proposal["amount"], False)],
             footer="Dealer will deliver after payment is received."
         )
         await interaction.response.edit_message(
-            embed=make_embed("<:tick:1569433635717644318> Deal Accepted", "You've confirmed the deal. Please select a payment method below.", discord.Color.green()),
+            embed=make_embed("✅ Deal Accepted", "You've confirmed the deal. Please select a payment method below.", discord.Color.green()),
             view=None)
         await interaction.channel.send(embed=deal_embed)
         dealer_upi = get_dealer_upi(proposal["dealer_id"])
@@ -1614,18 +2432,22 @@ class DealConfirmView(ui.View):
             deals_col.update_one({"channel_id": interaction.channel.id}, {"$set": {"payment": "LTC"}})
         if dealer_upi:
             payment_embed = make_embed(
-                title="<:cash:1569418614069665812> Select Payment Method", description="Please choose how you'd like to pay:",
+                title="💵 Select Payment Method", description="Please choose how you'd like to pay:",
                 color=discord.Color.blurple(),
-                fields=[("<:blue_box:1569418546851877015> Product", proposal["product"], True), ("<:cash:1569418614069665812> Amount", proposal["amount"], True)])
+                fields=[("🔹 Product", proposal["product"], True), ("💵 Amount", proposal["amount"], True)])
             await interaction.channel.send(content=f"<@{proposal['buyer_id']}>", embed=payment_embed, view=PaymentChoiceView())
         else:
             ltc_embed = make_embed(
-                title="<a:LTC:1569418527817990204> LTC Payment Details", description="Please send payment to the LTC address below.",
+                title="🪙 LTC Payment Details", description="Please send payment to the LTC address below.",
                 color=discord.Color.gold(),
-                fields=[("<:blue_box:1569418546851877015> Product", proposal["product"], True), ("<:cash:1569418614069665812> Amount", proposal["amount"], True),
-                        ("<a:LTC:1569418527817990204> LTC Address", f"{dealer_ltc}", False)],
+                fields=[("🔹 Product", proposal["product"], True), ("💵 Amount", proposal["amount"], True),
+                        ("🪙 LTC Address", f"{dealer_ltc}", False)],
                 footer="Send exact amount and DM the dealer once payment is sent.")
             await interaction.channel.send(content=f"<@{proposal['buyer_id']}>", embed=ltc_embed)
+        if AUTO_COMPLETE_DEALS:
+            await interaction.channel.send(content=f"<@{proposal['dealer_id']}>", embed=make_embed(
+                "💰 Seller Controls", "Press **Payment Received** once the buyer's payment has arrived.\nThe bot then handles the rest.",
+                discord.Color.blurple()), view=DealerPaymentView())
 
     @ui.button(label="❌ Cancel Deal", style=discord.ButtonStyle.danger, custom_id="persistent_cancel_deal")
     async def cancel(self, interaction: discord.Interaction, button: ui.Button):
@@ -1663,9 +2485,15 @@ class CloseConfirmView(ui.View):
         if owner:
             overwrites[owner] = discord.PermissionOverwrite(view_channel=False)
         await interaction.channel.edit(overwrites=overwrites)
+        if TICKET_AUTO_DELETE_SECONDS > 0:
+            msg = (f"The transcript is being saved and this ticket will be **deleted in {TICKET_AUTO_DELETE_SECONDS} seconds**.\n"
+                   "Staff can run `/ticket reopen` to cancel.")
+        else:
+            msg = "This ticket has been closed."
         await interaction.response.edit_message(
-            embed=make_embed("🔒 Ticket Closed", "This ticket has been closed.", discord.Color.red()), view=None)
+            embed=make_embed("🔒 Ticket Closed", msg, discord.Color.red()), view=None)
         self.stop()
+        _auto_finish_ticket(interaction.channel)
 
     @ui.button(label="❌ Cancel", style=discord.ButtonStyle.secondary, custom_id="persistent_close_cancel")
     async def cancel(self, interaction: discord.Interaction, button: ui.Button):
@@ -1738,27 +2566,27 @@ class SupportTicketModal(ui.Modal, title="Support Ticket"):
         user_avatar   = interaction.user.display_avatar.url
         ts            = int(interaction.created_at.timestamp())
         details_block = f"Issue: {issue_text}\nAdditional Information: {add_info_text}"
-        welcome_embed = make_embed(
-            title="Welcome to Your Ticket !",
-            description=(
-                f"Welcome to your ticket, {interaction.user.name}!\n"
-                f"Our team has been notified and will be with you shortly. {tm_mention}\n\n"
-                f"<:user:1569433647906295818>  **Owner:** {interaction.user.mention}\n"
-                f"<:tix:1569433640570720268>  **Type:** Support\n"
-                f"<:time:1569433638205005975>  **Created:** <t:{ts}:R>"
-            ),
-            color=discord.Color.from_rgb(44, 47, 74),
-            thumbnail=user_avatar,
-            fields=[
-                (f"<:bot_pin:1569418594507296881>  Details:", f"```{details_block}```", False),
-            ],
-            footer="Use .close to close this ticket when you're done.")
+        welcome_embed = _ticket_welcome_embed(interaction.guild, interaction.user, "Support", tm_mention, ts, details_block)
         # Ping user + TicketManager role (hidden ping in content)
         ping = f"{interaction.user.mention} {tm_mention}"
         await channel.send(content=ping, embed=welcome_embed, view=TicketManageView())
         await interaction.response.send_message(
-            embed=make_embed("<:tick:1569433635717644318> Support Ticket Created", f"Your support ticket: {channel.mention}", discord.Color.green()),
+            embed=make_embed("✅ Support Ticket Created", f"Your support ticket: {channel.mention}", discord.Color.green()),
             ephemeral=True)
+
+
+def _ticket_welcome_embed(guild, user, ticket_type, tm_mention, ts, details_block):
+    """Branded welcome card shown at the top of every new ticket."""
+    desc = (f"### Hey {user.mention}, welcome!\n"
+            f"Thanks for reaching out — {tm_mention} will be with you shortly.\n"
+            f"-# Please describe everything clearly so we can help faster.\n\n"
+            f"➡️ **Owner:** {user.mention}\n"
+            f"➡️ **Type:** {ticket_type}\n"
+            f"➡️ **Created:** <t:{ts}:R>")
+    e = _brand_embed(guild, f"{ticket_type} Ticket", "🎫 Welcome to Your Ticket", desc, _BLURPLE,
+                     thumb=user.display_avatar.url, footer="Use .close when you're done")
+    e.add_field(name="📌 Details", value=f"```{details_block}```", inline=False)
+    return e
 
 
 class BuyTicketModal(ui.Modal, title="Buy Ticket"):
@@ -1801,7 +2629,9 @@ class BuyTicketModal(ui.Modal, title="Buy Ticket"):
         channel  = await interaction.guild.create_text_channel(
             name=channel_name, overwrites=overwrites, category=category)
         tickets_col.update_one({"channel_id": channel.id},
-            {"$set": {"owner_id": user_id, "guild_id": interaction.guild.id, "ticket_type": "buy"}}, upsert=True)
+            {"$set": {"owner_id": user_id, "guild_id": interaction.guild.id, "ticket_type": "buy",
+                      "product": str(self.product).strip(), "quantity": str(self.quantity).strip(),
+                      "payment_mode": str(self.payment_mode).strip()}}, upsert=True)
         tm_mention = tm_role.mention if tm_role else dealer_role.mention
         # Build welcome embed matching Image 1 layout
         product_text  = str(self.product)
@@ -1810,26 +2640,12 @@ class BuyTicketModal(ui.Modal, title="Buy Ticket"):
         user_avatar   = interaction.user.display_avatar.url
         ts            = int(interaction.created_at.timestamp())
         details_block = f"Product: {product_text}\nQuantity: {qty_text}\nMode of Payment: {payment_text}"
-        welcome_embed = make_embed(
-            title="Welcome to Your Ticket !",
-            description=(
-                f"Welcome to your ticket, {interaction.user.name}!\n"
-                f"Our team has been notified and will be with you shortly. {tm_mention}\n\n"
-                f"<:user:1569433647906295818>  **Owner:** {interaction.user.mention}\n"
-                f"<:tix:1569433640570720268>  **Type:** Buy\n"
-                f"<:time:1569433638205005975>  **Created:** <t:{ts}:R>"
-            ),
-            color=discord.Color.from_rgb(44, 47, 74),
-            thumbnail=user_avatar,
-            fields=[
-                (f"<:bot_pin:1569418594507296881>  Details:", f"```{details_block}```", False),
-            ],
-            footer="Use .close to close this ticket when you're done.")
+        welcome_embed = _ticket_welcome_embed(interaction.guild, interaction.user, "Buy", tm_mention, ts, details_block)
         # Ping user + TicketManager role
         ping = f"{interaction.user.mention} {tm_mention}"
         await channel.send(content=ping, embed=welcome_embed, view=TicketManageView())
         await interaction.response.send_message(
-            embed=make_embed("<:tick:1569433635717644318> Buy Ticket Created", f"Your ticket: {channel.mention}", discord.Color.green()),
+            embed=make_embed("✅ Buy Ticket Created", f"Your ticket: {channel.mention}", discord.Color.green()),
             ephemeral=True)
 
 
@@ -1843,9 +2659,34 @@ class TicketManageView(ui.View):
         if not can_manage_ticket(interaction.user):
             return await interaction.response.send_message(
                 "❌ Only staff can claim a ticket.", ephemeral=True)
-        tickets_col.update_one({"channel_id": interaction.channel.id}, {"$set": {"claimed_by": interaction.user.id}})
+        # A ticket can only be claimed ONCE. The update is atomic, so two staff
+        # pressing the button at the same moment can't both win.
+        won = tickets_col.find_one_and_update(
+            {"channel_id": interaction.channel.id, "claimed_by": None},
+            {"$set": {"claimed_by": interaction.user.id}})
+        if won is None:
+            doc = tickets_col.find_one({"channel_id": interaction.channel.id})
+            if doc and doc.get("claimed_by"):
+                owner = doc["claimed_by"]
+                who = "you" if owner == interaction.user.id else f"<@{owner}>"
+                return await interaction.response.send_message(
+                    f"❌ This ticket is already claimed by {who}.", ephemeral=True)
+            # no ticket record yet -> create it as claimed
+            tickets_col.update_one({"channel_id": interaction.channel.id},
+                                   {"$set": {"claimed_by": interaction.user.id}}, upsert=True)
+        # grey out the button so it visibly can't be pressed again
+        button.disabled = True
+        button.label = "Claimed"
+        try:
+            await interaction.message.edit(view=self)
+        except Exception:
+            pass
         await interaction.response.send_message(
-            f"<:tick:1569433635717644318> Ticket claimed by {interaction.user.mention}.", ephemeral=False)
+            f"✅ Ticket claimed by {interaction.user.mention}.", ephemeral=False)
+        try:
+            await _auto_deal_on_claim(interaction)
+        except Exception as ex:
+            print(f"⚠️ auto deal proposal failed: {type(ex).__name__}: {ex}")
 
     @ui.button(label="Close Ticket", style=discord.ButtonStyle.danger, custom_id="ticket_manage_close")
     async def close_ticket(self, interaction: discord.Interaction, button: ui.Button):
@@ -1866,7 +2707,7 @@ class TicketManageView(ui.View):
 
 
 class PersistentTicketView(ui.View):
-    """Full panel — <:cart:1569418599381340360> Buy Ticket + 🎧 Support Ticket."""
+    """Full panel — 🛒 Buy Ticket + 🎧 Support Ticket."""
     def __init__(self, timeout=None):
         super().__init__(timeout=timeout)
 
@@ -1902,7 +2743,7 @@ class PanelSelect(ui.Select):
     def __init__(self):
         options = [
             discord.SelectOption(label="Buy", emoji="🛒", description="Open a ticket to buy something", value="buy"),
-            discord.SelectOption(label="Support", emoji="🎧", description="Open a ticket for support/help", value="support"),
+            discord.SelectOption(label="Support", emoji=PEX(["pm_shield", "Staff"], "🎧"), description="Open a ticket for support/help", value="support"),
         ]
         super().__init__(placeholder="Make a selection", min_values=1, max_values=1,
                           options=options, custom_id="persistent_panel_select")
@@ -2141,7 +2982,7 @@ def _build_calc_embed(expression: str) -> discord.Embed:
         e = discord.Embed(color=0x5865F2, timestamp=datetime.datetime.now(datetime.timezone.utc))
         e.add_field(name="\u200b", value=(
             f"🧮 **Expression:** `{expression}`\n"
-            f"<:tick:1569433635717644318> **Result:** `{result}`"), inline=False)
+            f"✅ **Result:** `{result}`"), inline=False)
     except ZeroDivisionError:
         e = discord.Embed(color=0xED4245, description="❌ Can't divide by zero.")
     except Exception:
@@ -2208,15 +3049,15 @@ async def _dm_tx_confirmation(client: commands.Bot, data: dict, txid: str):
                 continue
             try:
                 user = client.get_user(doc["user_id"]) or await client.fetch_user(doc["user_id"])
-                dm_embed = discord.Embed(title="<:tick:1569433635717644318> Payment Confirmed!", color=0x57F287,
+                dm_embed = discord.Embed(title="✅ Payment Confirmed!", color=0x57F287,
                                          timestamp=datetime.datetime.now(datetime.timezone.utc))
                 dm_embed.add_field(name="\u200b", value=(
-                    f"<a:blueverify:1569418575574212860> A LTC transaction to your wallet has been confirmed.\n\n"
-                    f"<:cash:1569418614069665812> **Amount:** `{ltc_val:.8f} LTC`\n"
-                    f"<:blue1:1569418543345438840> **TXID:** `{txid}`\n"
-                    f"<:tick:1569433635717644318> **Confirmations:** `{confirmations}`\n"
-                    f"<:curvedarrow:1569418631803310231> **Your Address:** `{addr}`\n"
-                    f"<:blue_box:1569418546851877015> **Received:** `{received_at}`"), inline=False)
+                    f"☑️ A LTC transaction to your wallet has been confirmed.\n\n"
+                    f"💵 **Amount:** `{ltc_val:.8f} LTC`\n"
+                    f"🔷 **TXID:** `{txid}`\n"
+                    f"✅ **Confirmations:** `{confirmations}`\n"
+                    f"↪️ **Your Address:** `{addr}`\n"
+                    f"🔹 **Received:** `{received_at}`"), inline=False)
                 dm_embed.set_footer(text=f"LTC Payment")
                 await user.send(embed=dm_embed)
             except Exception:
@@ -2367,14 +3208,14 @@ async def process_sellauth_invoice(invoice_id):
         return
 
     order_embed = discord.Embed(
-        title="<a:blueverify:1569418575574212860> Order Completed",
+        title="☑️ Order Completed",
         color=0x5865F2, timestamp=now)
     order_embed.add_field(
-        name=f"<:cart:1569418599381340360> Order Number: #{order_num}",
+        name=f"🛒 Order Number: #{order_num}",
         value=(
-            f"<:curvedarrow:1569418631803310231> <:Buyer:1569418523015389428> **Buyer:** {buyer_display}\n"
-            f"<:curvedarrow:1569418631803310231> <:blue_box:1569418546851877015> **Product:** {product}\n"
-            f"<:curvedarrow:1569418631803310231> <:cash:1569418614069665812> **Price:** {amount}"
+            f"↪️ 👤 **Buyer:** {buyer_display}\n"
+            f"↪️ 📦 **Product:** {product}\n"
+            f"↪️ 💵 **Price:** {amount}"
         ), inline=False)
     if order_banner:
         order_embed.set_image(url=order_banner)
@@ -2442,7 +3283,7 @@ async def process_sellauth_feedback(feedback_id, fallback_invoice_id=None):
     if 0 < stars_float <= 1:
         stars_float *= 5
     stars = max(1, min(5, round(stars_float)))
-    star_display = ("<:BlueStar:1569418518062039161> " * stars).strip()
+    star_display = ("⭐ " * stars).strip()
     print(f"⭐ SellAuth feedback #{feedback_id} rating raw={raw_rating!r} -> stars={stars} -> star_display={star_display!r}")
 
     comment = (
@@ -2495,7 +3336,7 @@ async def process_sellauth_feedback(feedback_id, fallback_invoice_id=None):
     try:
         fb_msg = await fb_ch.send(embed=log_embed)
         try:
-            await fb_msg.add_reaction("<:tick:1569433635717644318>")
+            await fb_msg.add_reaction("✅")
         except Exception:
             pass
     except Exception as e:
@@ -2506,14 +3347,13 @@ async def process_sellauth_feedback(feedback_id, fallback_invoice_id=None):
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 #  EVENTS
 # ══════════════════════════════════════════════════════════════════════════════
 
 @bot.event
 async def on_ready():
+    await _load_app_emojis()
     print(f"✅ Logged in as {bot.user} ({bot.user.id})")
 
     # ── Restore moderator bot config ──────────────────────────────────────────
@@ -2541,6 +3381,8 @@ async def on_ready():
     bot.add_view(DealConfirmView())
     bot.add_view(PostDealConfirmView())
     bot.add_view(PaymentChoiceView())
+    bot.add_view(DealerPaymentView())
+    bot.add_view(DealerDeliveryView())
     bot.add_view(CloseConfirmView())
     bot.add_view(ProofChoiceView())
     bot.add_view(TicketManageView())
@@ -2552,7 +3394,7 @@ async def on_ready():
     bot.add_view(SuggestPanelView())
     bot.add_view(ShopListView())
     bot.add_view(FeedbackView())
-    bot.add_dynamic_items(RoleMenuButton)
+    bot.add_dynamic_items(RoleMenuButton, CopyPayButton, WalletCopyButton, WalletQRButton)
     asyncio.create_task(_invites_boot())
     for _loop in (board_watch, loyalty_watch, ticket_watch, schedule_watch, followup_watch, backup_watch, cashback_watch):
         if not _loop.is_running():
@@ -2597,6 +3439,8 @@ async def on_ready():
             if not ch:
                 continue
             msg = await ch.fetch_message(panel["message_id"])
+            if panel.get("panel_type") == "select2":
+                continue
             if panel.get("panel_type") == "support":
                 await msg.edit(view=PersistentSupportView())
             elif panel.get("panel_type") == "select":
@@ -2608,16 +3452,42 @@ async def on_ready():
 
     # ── Sync slash commands ───────────────────────────────────────────────────
     try:
+        global _SLASH_SCOPED
+        present = [g for g in bot.guilds if ALLOWED_GUILD_IDS and g.id in ALLOWED_GUILD_IDS]
+        if ALLOWED_GUILD_IDS and not present:
+            print("   ⚠️ ALLOWED_GUILD_IDS is set but the bot is not in any of those servers — keeping commands global.")
+        elif present and not _SLASH_SCOPED:
+            for g in present:
+                bot.tree.copy_global_to(guild=g)                 # every command -> your server
+                # Server copy of the DM-capable commands: server only, so they never
+                # show up twice (server copy + user-install copy) in the / picker.
+                for cmd in bot.tree.get_commands(guild=g):
+                    if cmd.name in USER_INSTALL_COMMANDS:
+                        cmd.allowed_installs = app_commands.AppInstallationType(guild=True, user=False)
+                        cmd.allowed_contexts = app_commands.AppCommandContext(guild=True, dm_channel=False, private_channel=False)
+            for cmd in list(bot.tree.get_commands()):            # ...and off the global list
+                if cmd.name in USER_INSTALL_COMMANDS:
+                    # Global copy: DMs / private chats only (user-install), not in servers.
+                    cmd.allowed_installs = app_commands.AppInstallationType(guild=False, user=True)
+                    cmd.allowed_contexts = app_commands.AppCommandContext(guild=False, dm_channel=True, private_channel=True)
+                else:
+                    bot.tree.remove_command(cmd.name)
+            _SLASH_SCOPED = True
+        for g in present:
+            gs = await bot.tree.sync(guild=g)
+            print(f"   Synced {len(gs)} slash commands to {g.name}")
         synced = await bot.tree.sync()
-        print(f"   Synced {len(synced)} global slash commands")
+        print(f"   Synced {len(synced)} global slash commands (DM/user-install only)" if _SLASH_SCOPED
+              else f"   Synced {len(synced)} global slash commands")
     except Exception as e:
         print(f"   Slash sync error: {e}")
 
     # ── Customer Panel: register /customerpanel + /customerconfig per-guild ──
     # (guild-scoped, since the 100 global slash command slots above are full)
-    for guild in bot.guilds:
+    _mine = [g for g in bot.guilds if _guild_allowed(g.id)]
+    for guild in _mine:
         await register_customer_panel_guild_commands(guild)
-    print(f"   Synced customer panel commands for {len(bot.guilds)} guild(s)")
+    print(f"   Synced customer panel commands for {len(_mine)} guild(s)")
 
     # ── Start background tasks ────────────────────────────────────────────────
     for _name, _fn in (("autopurge", _run_autopurge_loop), ("autostatusrole", _run_autostatusrole_loop)):
@@ -2674,7 +3544,8 @@ async def on_member_join(member: discord.Member):
 
 @bot.event
 async def on_guild_join(guild: discord.Guild):
-    await register_customer_panel_guild_commands(guild)
+    if _guild_allowed(guild.id):
+        await register_customer_panel_guild_commands(guild)
 
 
 @bot.event
@@ -2738,7 +3609,7 @@ async def on_message(message: discord.Message):
             afk_col.delete_one({"user_id": message.author.id})
             try:
                 await message.channel.send(
-                    f"<:tick:1569433635717644318> Welcome back {message.author.mention}, I removed your AFK.",
+                    f"✅ Welcome back {message.author.mention}, I removed your AFK.",
                     delete_after=8)
             except Exception:
                 pass
@@ -2752,7 +3623,7 @@ async def on_message(message: discord.Message):
                 if doc:
                     since_ts = int(doc["since"].timestamp())
                     afk_notices.append(
-                        f"<:blue1:1569418543345438840> {pinged.mention} is AFK: **{doc.get('reason', 'AFK')}** "
+                        f"🔷 {pinged.mention} is AFK: **{doc.get('reason', 'AFK')}** "
                         f"(since <t:{since_ts}:R>)")
             if afk_notices:
                 try:
@@ -2767,7 +3638,7 @@ async def on_message(message: discord.Message):
             images = [a for a in message.attachments if a.content_type and a.content_type.startswith("image/")]
             if images:
                 processing_msg = await message.channel.send(embed=make_embed(
-                    "<a:bot_loading:1569418586680991776> Processing Proof...", "Uploading your image to permanent storage. Please wait...", discord.Color.blurple()))
+                    "⏳ Processing Proof...", "Uploading your image to permanent storage. Please wait...", discord.Color.blurple()))
                 proof_ch = bot.get_channel(PROOF_CHANNEL_ID)
                 uploaded_any = False
                 for i, att in enumerate(images):
@@ -2796,13 +3667,15 @@ async def on_message(message: discord.Message):
                     pass
                 if uploaded_any:
                     await message.channel.send(embed=make_embed(
-                        "<:tick:1569433635717644318> Proof Forwarded", f"Your proof has been permanently saved and posted to <#{PROOF_CHANNEL_ID}>.",
+                        "✅ Proof Forwarded", f"Your proof has been permanently saved and posted to <#{PROOF_CHANNEL_ID}>.",
                         discord.Color.green(), footer="Proof Of Delivery"))
                 else:
                     await message.channel.send(embed=make_embed(
                         "❌ Upload Failed", "Could not reach the proof channel. Please contact an admin.", discord.Color.red()))
                 awaiting_proof.pop(message.channel.id, None)
                 proof_col.delete_one({"channel_id": message.channel.id})
+                if uploaded_any:
+                    await _announce_auto_close(message.channel)
 
     # ── Moderator bot: word filter, anti-invite, sticky, autoresponder ─────────
     # Skip all mod processing for bots — they only reach here for .ordercomplete
@@ -2835,7 +3708,7 @@ async def on_message(message: discord.Message):
                     await prev.delete()
                 except Exception:
                     pass
-            sent = await message.channel.send(f"<:bot_pin:1569418594507296881> {sticky['sticky_text']}")
+            sent = await message.channel.send(f"📌 {sticky['sticky_text']}")
             config_col.update_one(
                 {"guild_id": message.guild.id, "sticky_channel": message.channel.id},
                 {"$set": {"sticky_msg_id": sent.id}})
@@ -2858,6 +3731,8 @@ async def refresh_panels():
             if not ch:
                 continue
             msg = await ch.fetch_message(panel["message_id"])
+            if panel.get("panel_type") == "select2":
+                continue
             if panel.get("panel_type") == "support":
                 await msg.edit(view=PersistentSupportView())
             elif panel.get("panel_type") == "select":
@@ -2901,33 +3776,11 @@ async def unmute(ctx, member: discord.Member):
         return await ctx.send("❌ You don't have permission.")
     await _unmute(ctx, member)
 
-@bot.command(name="warn")
-async def modwarn(ctx, member: discord.Member, *, reason="No reason provided"):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _warn(ctx, member, reason)
 
-@bot.command()
-async def softban(ctx, member: discord.Member, *, reason="Softban"):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _softban(ctx, member, reason)
 
-@bot.command(name="warnings")
-async def modwarnings(ctx, member: discord.Member):
-    await _warnings(ctx, member)
 
-@bot.command()
-async def modlogs(ctx, member: discord.Member):
-    await _modlogs(ctx, member)
 
-@bot.command()
-async def userinfo(ctx, member: discord.Member = None):
-    await _userinfo(ctx, member or ctx.author)
 
-@bot.command()
-async def serverinfo(ctx):
-    await _serverinfo(ctx)
 
 @bot.command()
 async def clear(ctx, amount: int = 10):
@@ -2935,89 +3788,11 @@ async def clear(ctx, amount: int = 10):
         return await ctx.send("❌ You don't have permission.")
     await _clear(ctx, amount)
 
-@bot.command()
-async def purge(ctx, member: discord.Member, amount: int = 20):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    deleted = await ctx.channel.purge(limit=200, check=lambda m: m.author == member)
-    await ctx.send(f"🧹 Deleted {len(deleted)} messages from {member.mention}.", delete_after=5)
 
-@bot.command()
-async def purgebot(ctx, amount: int = 20):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    deleted = await ctx.channel.purge(limit=200, check=lambda m: m.author.bot)
-    await ctx.send(f"🧹 Deleted {len(deleted)} bot messages.", delete_after=5)
 
-@bot.command()
-async def slowmode(ctx, seconds: int = 0):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _slowmode(ctx, seconds)
 
-@bot.command()
-async def lock(ctx, channel: discord.TextChannel = None):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _lock(ctx, channel)
 
-@bot.command()
-async def unlock(ctx, channel: discord.TextChannel = None):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _unlock(ctx, channel)
 
-@bot.command()
-async def lockdown(ctx):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    for ch in ctx.guild.text_channels:
-        try:
-            ow = ch.overwrites_for(ctx.guild.default_role)
-            ow.send_messages = False
-            await ch.set_permissions(ctx.guild.default_role, overwrite=ow)
-        except Exception:
-            pass
-    await ctx.send("🔒 **Server lockdown activated.**")
-
-@bot.command()
-async def hide(ctx, channel: discord.TextChannel = None):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _hide(ctx, channel)
-
-@bot.command()
-async def unhide(ctx, channel: discord.TextChannel = None):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _unhide(ctx, channel)
-
-@bot.command()
-async def nuke(ctx):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    ch = ctx.channel
-    new_ch = await ch.clone(reason=f"Nuked by {ctx.author}")
-    await ch.delete()
-    await new_ch.send("💥 Channel has been nuked!")
-
-@bot.command()
-async def channelcreate(ctx, name: str, category_id: int = None):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _channelcreate(ctx, name, category_id)
-
-@bot.command()
-async def deletechannel(ctx, channel: discord.TextChannel = None):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _deletechannel(ctx, channel)
-
-@bot.command()
-async def rolecreate(ctx, name: str, colour: str = None):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    await _rolecreate(ctx, name, colour)
 
 @bot.group(name="filter", invoke_without_command=True)
 async def filter_group(ctx):
@@ -3028,14 +3803,14 @@ async def filter_add(ctx, *, word: str):
     if not is_mod_check(ctx.author, ctx.guild.id):
         return await ctx.send("❌ You don't have permission.")
     config_col.update_one({"guild_id": ctx.guild.id}, {"$addToSet": {"filtered_words": word.lower()}}, upsert=True)
-    await ctx.send(f"<:tick:1569433635717644318> Added `{word.lower()}` to word filter.")
+    await ctx.send(f"✅ Added `{word.lower()}` to word filter.")
 
 @filter_group.command(name="remove")
 async def filter_remove(ctx, *, word: str):
     if not is_mod_check(ctx.author, ctx.guild.id):
         return await ctx.send("❌ You don't have permission.")
     config_col.update_one({"guild_id": ctx.guild.id}, {"$pull": {"filtered_words": word.lower()}})
-    await ctx.send(f"<:tick:1569433635717644318> Removed `{word.lower()}` from word filter.")
+    await ctx.send(f"✅ Removed `{word.lower()}` from word filter.")
 
 @filter_group.command(name="list")
 async def filter_list(ctx):
@@ -3049,68 +3824,46 @@ async def antiinvite(ctx, state: str = "enable"):
         return await ctx.send("❌ You don't have permission.")
     enabled = state.lower() in ("enable", "on", "true", "1")
     set_config(ctx.guild.id, "antiinvite", enabled)
-    await ctx.send(f"<:tick:1569433635717644318> Anti-invite {'**enabled**' if enabled else '**disabled**'}.")
+    await ctx.send(f"✅ Anti-invite {'**enabled**' if enabled else '**disabled**'}.")
 
-@bot.group(name="role", invoke_without_command=True)
-async def role_group(ctx):
-    await ctx.send("Usage: `!role add @user RoleName` | `!role remove @user RoleName`")
 
-@role_group.command(name="add")
-async def role_add(ctx, member: discord.Member, *, role_name: str):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    role = find_role_by_name(ctx.guild, role_name)
-    if not role:
-        return await ctx.send(f"❌ Role `{role_name}` not found.")
-    await _role_add(ctx, member, role)
 
-@role_group.command(name="remove")
-async def role_remove(ctx, member: discord.Member, *, role_name: str):
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    role = find_role_by_name(ctx.guild, role_name)
-    if not role:
-        return await ctx.send(f"❌ Role `{role_name}` not found.")
-    await _role_remove(ctx, member, role)
 
 @bot.command()
 async def setlogchannel(ctx, channel: discord.TextChannel):
     if not ctx.author.guild_permissions.administrator:
         return await ctx.send("❌ Admins only.")
     set_config(ctx.guild.id, "log_channel", channel.id)
-    await ctx.send(f"<:tick:1569433635717644318> Log channel → {channel.mention}")
+    await ctx.send(f"✅ Log channel → {channel.mention}")
 
 @bot.command()
 async def setmodrole(ctx, role: discord.Role):
     if not ctx.author.guild_permissions.administrator:
         return await ctx.send("❌ Admins only.")
     set_config(ctx.guild.id, "mod_role", role.id)
-    await ctx.send(f"<:tick:1569433635717644318> Mod role → {role.mention}")
+    await ctx.send(f"✅ Mod role → {role.mention}")
 
 @bot.command()
 async def setwelcome(ctx, channel: discord.TextChannel):
     if not ctx.author.guild_permissions.administrator:
         return await ctx.send("❌ Admins only.")
     set_config(ctx.guild.id, "welcome_channel", channel.id)
-    await ctx.send(f"<:tick:1569433635717644318> Welcome channel → {channel.mention}")
+    await ctx.send(f"✅ Welcome channel → {channel.mention}")
 
 @bot.command()
 async def setautorole(ctx, role: discord.Role):
     if not ctx.author.guild_permissions.administrator:
         return await ctx.send("❌ Admins only.")
     set_config(ctx.guild.id, "autorole", role.id)
-    await ctx.send(f"<:tick:1569433635717644318> Auto-role → {role.mention}")
+    await ctx.send(f"✅ Auto-role → {role.mention}")
 
 @bot.command()
 async def setprefix(ctx, prefix: str):
     if not ctx.author.guild_permissions.administrator:
         return await ctx.send("❌ Admins only.")
     set_config(ctx.guild.id, "prefix", prefix)
-    await ctx.send(f"<:tick:1569433635717644318> Custom prefix `{prefix}` added for this server. `.` and `!` always still work.")
+    await ctx.send(f"✅ Custom prefix `{prefix}` added for this server. `.` and `!` always still work.")
 
-@bot.command(name="latency", aliases=["botping"])
-async def latency(ctx):
-    await ctx.send(f"🏓 Pong! `{round(bot.latency * 1000)}ms`")
 
 @bot.command()
 async def announce(ctx, channel: discord.TextChannel, *, message: str):
@@ -3145,7 +3898,7 @@ async def emojimap(ctx, *, args: str = None):
         {"guild_id": ctx.guild.id, "name": name.lower()},
         {"$set": {"emoji_id": emoji_id, "animated": animated, "name_display": name}}, upsert=True)
     preview = f"<{'a' if animated else ''}:{name}:{emoji_id}>"
-    await ctx.send(f"<:tick:1569433635717644318> Saved `:{name}:` → {preview}\nNow `:{name}:` works in `/announce` and `.announce`.")
+    await ctx.send(f"✅ Saved `:{name}:` → {preview}\nNow `:{name}:` works in `/announce` and `.announce`.")
 
 @emojimap.command(name="remove")
 async def emojimap_remove(ctx, name: str):
@@ -3163,13 +3916,7 @@ async def emojimap_list(ctx):
              for d in docs[:40]]
     await ctx.send("**Saved emojis:**\n" + "\n".join(lines))
 
-@bot.command()
-async def poll(ctx, *, question: str):
-    await _poll(ctx, question)
 
-@bot.command()
-async def report(ctx, member: discord.Member, *, reason: str):
-    await _report(ctx, member, reason)
 
 @bot.command(name="autoresponder")
 async def cmd_autoresponder(ctx, trigger: str, *, message: str):
@@ -3269,26 +4016,6 @@ async def stickyremove(ctx, channel: discord.TextChannel):
         return await ctx.send("❌ You don't have permission.")
     await _stickyremove(ctx, channel)
 
-@bot.command()
-async def setstatus(ctx, status_type: str, *, message: str):
-    if not ctx.author.guild_permissions.administrator:
-        return await ctx.send("❌ Admins only.")
-    valid = ["playing", "watching", "listening", "competing"]
-    if status_type.lower() not in valid:
-        return await ctx.send(f"❌ Invalid type. Choose from: `{'` `'.join(valid)}`")
-    await _setstatus(ctx, status_type, message=message)
-
-@bot.command()
-async def dmannounce(ctx, *, text: str):
-    if not ctx.author.guild_permissions.administrator:
-        return await ctx.send("❌ Admins only.")
-    await _dmannounce(ctx, text)
-
-@bot.command()
-async def dmdelete(ctx, announce_id: str):
-    if not ctx.author.guild_permissions.administrator:
-        return await ctx.send("❌ Admins only.")
-    await _dmdelete(ctx, announce_id)
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  PREFIX COMMANDS — TICKET BOT
@@ -3299,38 +4026,465 @@ async def ltc(ctx, address: str):
     if not is_dealer(ctx.author):
         return await ctx.send(embed=make_embed("❌ Access Denied", "Only dealers can set an LTC address.", discord.Color.red()))
     ltc_col.update_one({"dealer_id": ctx.author.id}, {"$set": {"address": address}}, upsert=True)
-    await ctx.send(embed=make_embed("<:tick:1569433635717644318> LTC Address Saved", "Your LTC address has been updated.",
+    await ctx.send(embed=make_embed("✅ LTC Address Saved", "Your LTC address has been updated.",
         discord.Color.green(), fields=[("Address", f"{address}", False)], footer="This address will be shown to buyers during deals."))
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  LTC WALLET CARD  (/addy, .addy) — Components V2
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _ltc_qr_file(address: str):
+    """Wallet QR button: same blue rounded style as /upiqr."""
+    png = _styled_qr_png(_qr_matrix(address), None)
+    return discord.File(io.BytesIO(png), filename="wallet_qr.png")
+
+
+class WalletCopyButton(ui.DynamicItem[ui.Button], template=r"walletcopy:(?P<val>.+)"):
+    def __init__(self, val: str):
+        super().__init__(ui.Button(label="Copy Address", emoji=discord.PartialEmoji.from_str(EMOJI_IDS["emoji_40"]),
+                                   style=discord.ButtonStyle.secondary, custom_id=f"walletcopy:{val}"))
+        self.val = val
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["val"])
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_message(self.val, ephemeral=True)
+
+
+class WalletQRButton(ui.DynamicItem[ui.Button], template=r"walletqr:(?P<val>.+)"):
+    def __init__(self, val: str):
+        super().__init__(ui.Button(label="QR", emoji=discord.PartialEmoji.from_str(EMOJI_IDS["emoji_39"]),
+                                   style=discord.ButtonStyle.secondary, custom_id=f"walletqr:{val}"))
+        self.val = val
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["val"])
+
+    async def callback(self, interaction: discord.Interaction):
+        try:
+            f = await asyncio.get_running_loop().run_in_executor(None, _ltc_qr_file, self.val)
+        except ImportError:
+            return await interaction.response.send_message("❌ QR is not available (install `qrcode`).", ephemeral=True)
+        await interaction.response.send_message(file=f, ephemeral=True)
+
+
+wallets_col = ticket_db["wallets"]
+
+WALLET_COINS = {
+    "BTC":  {"name": "Bitcoin",  "nets": ["BTC"],    "color": (247, 147, 26), "letter": "B"},
+    "LTC":  {"name": "Litecoin", "nets": ["LTC"],    "color": (52, 93, 157),  "letter": "L"},
+    "ETH":  {"name": "Ethereum", "nets": ["ERC20"],  "color": (98, 126, 234), "letter": "E"},
+    "SOL":  {"name": "Solana",   "nets": ["SOLANA"], "color": (153, 69, 255), "letter": "S"},
+    "USDT": {"name": "Tether",   "nets": ["TRC20", "ERC20", "BEP20", "POLYGON"], "color": (38, 161, 123), "letter": "T"},
+}
+WALLET_NETWORKS = ["TRC20", "ERC20", "BEP20", "POLYGON"]
+
+
+def _coin_badge_file(coin: str):
+    """Thumbnail: your Litecoin logo for LTC, a clean coloured badge for the others."""
+    if coin == "LTC":
+        return discord.File(io.BytesIO(_asset_bytes("ltc_logo.png")), filename="coin_badge.png")
+    from PIL import Image, ImageDraw
+    col = WALLET_COINS[coin]["color"]
+    big = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    d.ellipse((0, 0, 1023, 1023), fill=col + (255,))
+    f = _wfont(560)
+    L = WALLET_COINS[coin]["letter"]
+    box = d.textbbox((0, 0), L, font=f)
+    d.text(((1024 - (box[2] - box[0])) / 2 - box[0], (1024 - (box[3] - box[1])) / 2 - box[1]), L, font=f, fill=(255, 255, 255, 255))
+    img = big.resize((256, 256), Image.LANCZOS)
+    buf = io.BytesIO(); img.save(buf, "PNG"); buf.seek(0)
+    return discord.File(buf, filename="coin_badge.png")
+
+
+def _wallet_files_for(coin: str):
+    return [_coin_badge_file(coin),
+            discord.File(io.BytesIO(_asset_bytes("mivlo_flow.gif")), filename="mivlo_flow.gif")]
+
+
+class WalletView(ui.LayoutView):
+    def __init__(self, address: str, coin: str = "LTC", network: str = "LTC"):
+        super().__init__(timeout=None)
+        E = EMOJI_IDS
+        icon = E["ltc"] if coin == "LTC" else E["emoji_37"]
+        c = ui.Container(accent_color=discord.Color.from_rgb(14, 140, 210))
+        c.add_item(ui.Section(
+            ui.TextDisplay(f"# {icon} {WALLET_COINS[coin]['name']} Wallet\n"
+                           f"{E['emoji_33']} Saved · Ready to receive · Verify the network before funding"),
+            accessory=ui.Thumbnail("attachment://coin_badge.png")))
+        c.add_item(ui.Separator(spacing=discord.SeparatorSpacing.small))
+        c.add_item(ui.TextDisplay(f"## {E['emoji_42']} Deposit Address\n```\n{address}\n```"))
+        c.add_item(ui.TextDisplay(f"**{E['emoji_38']} Network** · {network}"))
+        c.add_item(ui.Separator(spacing=discord.SeparatorSpacing.small))
+        c.add_item(ui.MediaGallery(discord.MediaGalleryItem("attachment://mivlo_flow.gif")))
+        if len(f"walletcopy:{address}") <= 100:
+            c.add_item(ui.ActionRow(WalletCopyButton(address), WalletQRButton(address)))
+        self.add_item(c)
+
+
+class WalletListView(ui.LayoutView):
+    """Shown when the person has no wallets yet, or several and didn't pick one."""
+    def __init__(self, wallets: list):
+        super().__init__(timeout=None)
+        E = EMOJI_IDS
+        c = ui.Container(accent_color=discord.Color.from_rgb(14, 140, 210))
+        c.add_item(ui.TextDisplay(f"# {E['emoji_37']} Your Wallets"))
+        c.add_item(ui.Separator(spacing=discord.SeparatorSpacing.small))
+        if not wallets:
+            c.add_item(ui.TextDisplay("> Use `/setaddy` to add your first wallet."))
+        else:
+            for w in wallets:
+                c.add_item(ui.TextDisplay(f"**{E['emoji_38']} {w['coin']} · {w['network']}**\n`{w['address']}`"))
+            c.add_item(ui.Separator(spacing=discord.SeparatorSpacing.small))
+            c.add_item(ui.TextDisplay("> Pick one with `/addy coin:` · add more with `/setaddy`."))
+        self.add_item(c)
+
+
+def _wallets_for(uid: int) -> list:
+    ws = [{"coin": d["coin"], "network": d["network"], "address": d["address"]}
+          for d in wallets_col.find({"user_id": uid}).sort("_id", 1)]
+    if not any(w["coin"] == "LTC" for w in ws):          # wallets saved earlier with /ltc
+        old = ltc_col.find_one({"dealer_id": uid})
+        if old and old.get("address"):
+            ws.insert(0, {"coin": "LTC", "network": "LTC", "address": old["address"]})
+    return ws
+
+
+def _addy_build(uid: int, coin: str = None, network: str = None):
+    """-> (view, files). Picks the right card for what's saved."""
+    ws = _wallets_for(uid)
+    coin = coin.upper() if coin else None
+    network = network.upper() if network else None
+    if coin:
+        hits = [w for w in ws if w["coin"] == coin and (not network or w["network"] == network)]
+        if not hits:
+            return WalletListView([]), [], f"No {coin}{' ' + network if network else ''} wallet saved yet. Use `/setaddy` to add it."
+        w = hits[0]
+        return WalletView(w["address"], w["coin"], w["network"]), _wallet_files_for(w["coin"]), None
+    if len(ws) == 1:
+        w = ws[0]
+        return WalletView(w["address"], w["coin"], w["network"]), _wallet_files_for(w["coin"]), None
+    return WalletListView(ws), [], None
+
+
+def _setaddy_save(uid: int, coin: str, address: str, network: str = None):
+    coin = coin.upper()
+    if coin not in WALLET_COINS:
+        return "Unknown coin. Choose one of: " + ", ".join(WALLET_COINS)
+    nets = WALLET_COINS[coin]["nets"]
+    network = (network or "").upper() or (nets[0] if len(nets) == 1 else "")
+    if network not in nets:
+        return f"{coin} needs a network: " + ", ".join(nets)
+    address = address.strip()
+    if not (15 <= len(address) <= 100) or any(ch.isspace() for ch in address):
+        return "That doesn't look like a valid wallet address."
+    wallets_col.update_one({"user_id": uid, "coin": coin, "network": network},
+                           {"$set": {"address": address}}, upsert=True)
+    if coin == "LTC":
+        ltc_col.update_one({"dealer_id": uid}, {"$set": {"address": address}}, upsert=True)
+    return None
+
+
+@bot.command(name="addy", aliases=["address", "wallet"])
+async def addy_prefix(ctx, coin: str = None, network: str = None):
+    view, files, err = _addy_build(ctx.author.id, coin, network)
+    if err:
+        return await ctx.send(f"{EMOJI_IDS['emoji_8']} {err}")
+    await ctx.send(view=view, files=files)
+
+
+@bot.command(name="setaddy")
+async def setaddy_prefix(ctx, coin: str, address: str, network: str = None):
+    err = _setaddy_save(ctx.author.id, coin, address, network)
+    await ctx.send(f"{EMOJI_IDS['emoji_8']} {err}" if err else f"{EMOJI_IDS['emoji_33']} {coin.upper()} wallet saved. Use `.addy {coin.lower()}` to view it.")
+
+
+_COIN_CHOICES = [app_commands.Choice(name=k, value=k) for k in WALLET_COINS]
+_NET_CHOICES = [app_commands.Choice(name=k, value=k) for k in WALLET_NETWORKS]
+
+
+@bot.tree.command(name="addy", description="Show your saved wallet address, in a server or DM")
+@app_commands.describe(coin="Which coin (leave empty to see your wallets)", network="Network, e.g. for USDT")
+@app_commands.choices(coin=_COIN_CHOICES, network=_NET_CHOICES)
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def addy_slash(inter: discord.Interaction, coin: app_commands.Choice[str] = None,
+                     network: app_commands.Choice[str] = None):
+    view, files, err = _addy_build(inter.user.id, coin.value if coin else None, network.value if network else None)
+    if err:
+        return await inter.response.send_message(f"{EMOJI_IDS['emoji_8']} {err}", ephemeral=True)
+    await inter.response.send_message(view=view, files=files)
+
+
+@bot.tree.command(name="setaddy", description="Save a wallet address (BTC, LTC, ETH, SOL, USDT)")
+@app_commands.describe(coin="Which coin", address="Your wallet address", network="Network (needed for USDT)")
+@app_commands.choices(coin=_COIN_CHOICES, network=_NET_CHOICES)
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def setaddy_slash(inter: discord.Interaction, coin: app_commands.Choice[str], address: str,
+                        network: app_commands.Choice[str] = None):
+    err = _setaddy_save(inter.user.id, coin.value, address, network.value if network else None)
+    if err:
+        return await inter.response.send_message(f"{EMOJI_IDS['emoji_8']} {err}", ephemeral=True)
+    await inter.response.send_message(
+        f"{EMOJI_IDS['emoji_33']} **{coin.value}** wallet saved. Use `/addy coin:{coin.value}` to view it.", ephemeral=True)
+
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  STYLED UPI QR  (/upiqr, /setupi) — blue rounded QR with your bot avatar in the middle
+# ══════════════════════════════════════════════════════════════════════════════
+upi_slots_col = ticket_db["upi_slots"]
+UPI_SLOT_CHOICES = [app_commands.Choice(name=f"UPI {i}", value=i) for i in (1, 2, 3)]
+
+
+def _qr_matrix(data: str):
+    import qrcode
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_H, border=0, box_size=1)
+    qr.add_data(data)
+    qr.make(fit=True)
+    return qr.get_matrix()
+
+
+def _styled_qr_png(matrix, logo_bytes=None) -> bytes:
+    from PIL import Image, ImageDraw
+    n = len(matrix)
+    cell, pad = 32, 3
+    size = (n + pad * 2) * cell
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((0, 0, size - 1, size - 1), radius=cell * 2.2, fill=(255, 255, 255, 255))
+
+    def col(r, c, k=1.0):
+        t = (r + c) / (2 * max(n - 1, 1))
+        a, b = (7, 82, 150), (20, 160, 225)
+        return tuple(int((a[i] + (b[i] - a[i]) * t) * k) for i in range(3)) + (255,)
+
+    def in_finder(r, c):
+        return (r < 7 and c < 7) or (r < 7 and c >= n - 7) or (r >= n - 7 and c < 7)
+
+    mid, clear = n / 2.0, n * 0.135 + 1.2          # logo hole (in modules)
+    for r in range(n):
+        for c in range(n):
+            if not matrix[r][c] or in_finder(r, c):
+                continue
+            if logo_bytes and ((r + .5 - mid) ** 2 + (c + .5 - mid) ** 2) ** .5 < clear:
+                continue
+            x, y = (c + pad) * cell, (r + pad) * cell
+            d.rounded_rectangle((x + 2, y + 2, x + cell - 3, y + cell - 3), radius=cell * .3, fill=col(r, c))
+    for r0, c0 in ((0, 0), (0, n - 7), (n - 7, 0)):    # rounded finder eyes
+        x, y = (c0 + pad) * cell, (r0 + pad) * cell
+        k = 0.78 if (r0, c0) == (0, 0) else 1.0
+        d.rounded_rectangle((x, y, x + 7 * cell - 1, y + 7 * cell - 1), radius=cell * 2.0, fill=col(r0 + 3, c0 + 3, k))
+        d.rounded_rectangle((x + cell, y + cell, x + 6 * cell - 1, y + 6 * cell - 1), radius=cell * 1.4, fill=(255, 255, 255, 255))
+        d.rounded_rectangle((x + 2 * cell, y + 2 * cell, x + 5 * cell - 1, y + 5 * cell - 1), radius=cell * .9, fill=col(r0 + 3, c0 + 3, k * .92))
+    if logo_bytes:
+        try:
+            lg = Image.open(io.BytesIO(logo_bytes)).convert("RGBA")
+            D = int(clear * 2 * cell - cell * .6)
+            cx = cy = size // 2
+            d.ellipse((cx - D // 2, cy - D // 2, cx + D // 2, cy + D // 2), fill=(255, 255, 255, 255),
+                      outline=col(n // 2, n // 2), width=max(4, cell // 6))
+            inner = D - cell
+            lg = lg.resize((inner, inner), Image.LANCZOS)
+            m = Image.new("L", (inner, inner), 0)
+            ImageDraw.Draw(m).ellipse((0, 0, inner - 1, inner - 1), fill=255)
+            img.paste(lg, (cx - inner // 2, cy - inner // 2), m)
+        except Exception:
+            pass
+    img = img.resize((size // 2, size // 2), Image.LANCZOS)
+    buf = io.BytesIO(); img.save(buf, "PNG"); return buf.getvalue()
+
+
+def _upi_slot_id(uid: int, slot: int):
+    doc = upi_slots_col.find_one({"user_id": uid, "slot": slot})
+    if doc and doc.get("upi_id"):
+        return doc["upi_id"]
+    if slot == 1:                                         # UPI saved earlier with /upi
+        old = upi_col.find_one({"dealer_id": uid})
+        return (old or {}).get("upi_id")
+    return None
+
+
+class UpiQRView(ui.LayoutView):
+    def __init__(self, upi_id: str, amount, bot_name: str, avatar_url: str):
+        super().__init__(timeout=None)
+        E = EMOJI_IDS
+        c = ui.Container(accent_color=discord.Color.from_rgb(14, 140, 210))
+        head = ui.TextDisplay(f"# {E['emoji_39']} UPI Payment QR\n-# {bot_name} · Your all-in-one Discord utility companion.")
+        c.add_item(ui.Section(head, accessory=ui.Thumbnail(avatar_url)) if avatar_url else head)
+        c.add_item(ui.Separator(spacing=discord.SeparatorSpacing.small))
+        c.add_item(ui.TextDisplay(f"## Scan to Pay\n-# {upi_id}"))
+        amt = f"Amount · ₹{amount:,.2f}" if amount else "Open amount"
+        c.add_item(ui.TextDisplay(f"**{E['emoji_40']} {amt}**\n{E['emoji_41']} `{upi_id}`\n"
+                                  f"-# Double-check the recipient and amount in your UPI app before confirming."))
+        c.add_item(ui.MediaGallery(discord.MediaGalleryItem("attachment://upi_qr.png")))
+        self.add_item(c)
+
+
+async def _upiqr_build(uid: int, display_name: str, slot: int, amount):
+    upi_id = _upi_slot_id(uid, slot)
+    if not upi_id:
+        return None, None, f"UPI {slot} is empty. Save one with `/setupi`."
+    from urllib.parse import quote
+    link = f"upi://pay?pa={quote(upi_id)}&pn={quote(display_name)}&cu=INR"
+    if amount:
+        link += f"&am={amount:.2f}"
+    avatar = None
+    try:
+        avatar = await bot.user.display_avatar.replace(size=256, format="png").read()
+    except Exception:
+        pass
+    try:
+        loop = asyncio.get_running_loop()
+        matrix = await loop.run_in_executor(None, _qr_matrix, link)
+        png = await loop.run_in_executor(None, _styled_qr_png, matrix, avatar)
+    except ImportError:
+        return None, None, "QR is not available (install `qrcode`)."
+    view = UpiQRView(upi_id, amount, bot.user.name, bot.user.display_avatar.url)
+    return view, [discord.File(io.BytesIO(png), filename="upi_qr.png")], None
+
+
+def _setupi_save(uid: int, slot: int, upi_id: str):
+    import re as _r
+    upi_id = upi_id.strip()
+    if slot not in (1, 2, 3):
+        return "Slot must be 1, 2 or 3."
+    if not _r.fullmatch(r"[A-Za-z0-9.\-_]{2,}@[A-Za-z][A-Za-z0-9]{1,}", upi_id):
+        return "That doesn't look like a valid UPI ID (example: `name@bank`)."
+    upi_slots_col.update_one({"user_id": uid, "slot": slot}, {"$set": {"upi_id": upi_id}}, upsert=True)
+    return None
+
+
+@bot.command(name="upiqr")
+async def upiqr_prefix(ctx, slot: int = 1, amount: float = None):
+    view, files, err = await _upiqr_build(ctx.author.id, ctx.author.display_name, slot, amount)
+    if err:
+        return await ctx.send(f"{EMOJI_IDS['emoji_8']} {err}")
+    await ctx.send(view=view, files=files)
+
+
+@bot.command(name="setupi")
+async def setupi_prefix(ctx, slot: int, upi_id: str):
+    err = _setupi_save(ctx.author.id, slot, upi_id)
+    await ctx.send(f"{EMOJI_IDS['emoji_8']} {err}" if err else f"{EMOJI_IDS['emoji_33']} UPI {slot} saved. Use `.upiqr {slot}` to show its QR.")
+
+
+@bot.tree.command(name="upiqr", description="Show a UPI payment QR (optionally with an amount)")
+@app_commands.describe(slot="Saved UPI slot", amount="Amount in ₹ (leave empty for open amount)")
+@app_commands.choices(slot=UPI_SLOT_CHOICES)
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def upiqr_slash(inter: discord.Interaction, slot: app_commands.Choice[int],
+                      amount: app_commands.Range[float, 1, 10000000] = None):
+    await inter.response.defer()
+    view, files, err = await _upiqr_build(inter.user.id, inter.user.display_name, slot.value, amount)
+    if err:
+        return await inter.followup.send(f"{EMOJI_IDS['emoji_8']} {err}", ephemeral=True)
+    await inter.followup.send(view=view, files=files)
+
+
+@bot.tree.command(name="setupi", description="Save a UPI ID into a slot (UPI 1, 2 or 3)")
+@app_commands.describe(slot="Which slot", upi_id="Your UPI ID, e.g. name@bank")
+@app_commands.choices(slot=UPI_SLOT_CHOICES)
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def setupi_slash(inter: discord.Interaction, slot: app_commands.Choice[int], upi_id: str):
+    err = _setupi_save(inter.user.id, slot.value, upi_id)
+    if err:
+        return await inter.response.send_message(f"{EMOJI_IDS['emoji_8']} {err}", ephemeral=True)
+    await inter.response.send_message(
+        f"{EMOJI_IDS['emoji_33']} **UPI {slot.value}** saved. Use `/upiqr slot:UPI {slot.value}` to show its QR.", ephemeral=True)
+
+
 @bot.command()
-async def upi(ctx, upi_id: str, image_url: str):
+async def upi(ctx, upi_id: str, image_url: str = None):
     if not is_dealer(ctx.author):
         return await ctx.send(embed=make_embed("❌ Access Denied", "Only dealers can set a UPI ID.", discord.Color.red()))
-    upi_col.update_one({"dealer_id": ctx.author.id}, {"$set": {"upi_id": upi_id, "image_url": image_url}}, upsert=True)
-    await ctx.send(embed=make_embed("<:tick:1569433635717644318> UPI Details Saved", "Your UPI payment details have been updated.",
-        discord.Color.green(),
-        fields=[("UPI ID", f"`{upi_id}`", False), ("QR Image URL", image_url, False)],
-        footer="Buyers will see UPI as a payment option in your deals."))
+    imgs = [a for a in ctx.message.attachments if a.content_type and a.content_type.startswith("image/")]
+    if not imgs and not image_url:
+        return await ctx.send(embed=make_embed("❌ No QR Image",
+            "Attach your QR image to the message, or add an image link.\n**Usage:** `.upi <upi_id>` + attach image", discord.Color.red()))
+    stored = await _save_upi_details(ctx.author.id, upi_id, att=imgs[0] if imgs else None, url=image_url)
+    qr_file, qr_img = _upi_qr_parts(get_dealer_upi(ctx.author.id))
+    note = "" if stored else "\n⚠️ I couldn't download the image, so only the link was saved."
+    await ctx.send(embed=make_embed("✅ UPI Details Saved", "Your UPI payment details have been updated." + note,
+        discord.Color.green(), fields=[(f"{PE('inr', '')} UPI ID".strip(), f"`{upi_id}`", False)],
+        footer="Buyers will see UPI as a payment option in your deals.", image=qr_img),
+        **({"file": qr_file} if qr_file else {}))
+
+def _main_panel_embed() -> discord.Embed:
+    """The main ticket panel message (Buy / Support dropdown)."""
+    desc = (
+        "### 🎫 How can we help you today?\n"
+        "Choose an option from the menu below and a **private ticket** will open for you.\n\n"
+        "➡️ **1st option** — 🛒 **Buy** a product, ask about prices & stock\n"
+        "➡️ **2nd option** — 🛡️ **Support** for an order, replacement or any problem\n\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        "### 📜 Rules\n"
+        "🔹 No selling or promotions here\n"
+        "🔹 No random DMs for deals\n"
+        "🔹 Making tickets for fun = **Ban**\n\n"
+        "-# Select an option below to get started 👇")
+    embed = discord.Embed(description=desc, color=discord.Color.from_rgb(88, 101, 242))
+    embed.set_author(name=f"{SHOP_NAME} • Support Center", icon_url=PANEL_LOGO_URL)
+    embed.set_thumbnail(url=PANEL_LOGO_URL)
+    embed.set_image(url=PANEL_BANNER_URL)
+    embed.set_footer(text="Opening a ticket = automatically accepting our ToS")
+    return embed
+
+
+class PanelCard(ui.LayoutView):
+    """The new main ticket panel: banner, how-it-works, rules, dropdown and link buttons in one card.
+    (The dropdown uses the same custom_id as before, so the already-registered handler runs it.)"""
+    def __init__(self, guild: discord.Guild = None):
+        super().__init__(timeout=None)
+        c = ui.Container(accent_color=discord.Color.from_rgb(88, 101, 242))
+        if PANEL_BANNER_URL:
+            c.add_item(_welcome_gallery(PANEL_BANNER_URL))
+        c.add_item(ui.TextDisplay(
+            f"# 🎫 {SHOP_NAME} Support Center\n"
+            f"-# 🛡️ Open a private ticket in seconds — pick an option below"))
+        c.add_item(ui.Separator(spacing=discord.SeparatorSpacing.large))
+        c.add_item(ui.TextDisplay(
+            "### 🛒 Buy\n"
+            "➡️ Ask about products, prices & stock and place your order\n"
+            "### 🛡️ Support\n"
+            "➡️ Help with an order, a replacement or any problem\n\n"
+            "-# 💳 Payments: UPI • 🪙 LTC"))
+        c.add_item(ui.Separator(spacing=discord.SeparatorSpacing.large))
+        c.add_item(ui.TextDisplay(
+            "### 📜 Rules\n"
+            "🔹 No selling or promotions here\n"
+            "🔹 No random DMs for deals\n"
+            "🔹 Making tickets for fun = **Ban**"))
+        c.add_item(ui.Separator())
+        sel_row = ui.ActionRow()
+        sel_row.add_item(PanelSelect())
+        c.add_item(sel_row)
+        if guild is not None:
+            link_row = ui.ActionRow()
+            for text, emo, cid in (("Read TOS", "📜", TOS_CHANNEL_ID), ("See Vouches", "⭐", VOUCH_CHANNEL_ID)):
+                url = _channel_url(guild, cid)
+                if url:
+                    link_row.add_item(ui.Button(label=text, emoji=emo, url=url, style=discord.ButtonStyle.link))
+            if len(link_row.children):
+                c.add_item(link_row)
+        c.add_item(ui.TextDisplay("-# Opening a ticket = automatically accepting our ToS"))
+        self.add_item(c)
+
 
 @bot.command()
 async def panel(ctx):
     """Send main panel — Buy / Support dropdown selection."""
-    embed = discord.Embed(
-        description=(
-            "<a:ARROW_2:1569418515943784618> To buy something → **1st option**\n"
-            "<a:ARROW_2:1569418515943784618> Need support/help → **2nd option**\n\n"
-            "### <:rules1:1569433619053944933> Rules\n"
-            "<:dot:1569418634470883403> No selling or promotions here\n"
-            "<:dot:1569418634470883403> No random DMs for deals\n"
-            "<:dot:1569418634470883403> Making tickets for fun = **Ban**"),
-        color=discord.Color.purple())
-    embed.set_author(name=SHOP_NAME, icon_url=PANEL_LOGO_URL)
-    embed.set_thumbnail(url=PANEL_LOGO_URL)
-    embed.set_image(url=PANEL_BANNER_URL)
-    embed.set_footer(text="Opening a ticket = automatically accepting our ToS")
-    msg = await ctx.send(embed=embed, view=PersistentPanelSelectView())
+    msg = await ctx.send(view=PanelCard(ctx.guild))
     panels_col.update_one({"message_id": msg.id},
-        {"$set": {"channel_id": ctx.channel.id, "message_id": msg.id, "panel_type": "select"}}, upsert=True)
+        {"$set": {"channel_id": ctx.channel.id, "message_id": msg.id, "panel_type": "select2"}}, upsert=True)
     try:
         await ctx.message.delete()
     except Exception:
@@ -3350,7 +4504,7 @@ async def setvouchuser_cmd(ctx, userid: str = None):
 
     if userid.lower() in ("reset", "clear", "none"):
         vouch_users_col.delete_one({"user_id": ctx.author.id})
-        return await ctx.send("<:tick:1569433635717644318> Vouch user override cleared — `/vouch` will show your own ID again.")
+        return await ctx.send("✅ Vouch user override cleared — `/vouch` will show your own ID again.")
 
     if not userid.isdigit():
         return await ctx.send("❌ That doesn't look like a valid user ID — numbers only (or `reset`).")
@@ -3359,10 +4513,10 @@ async def setvouchuser_cmd(ctx, userid: str = None):
         {"user_id": ctx.author.id},
         {"$set": {"user_id": ctx.author.id, "vouch_user_id": int(userid)}},
         upsert=True)
-    await ctx.send(f"<:tick:1569433635717644318> Your `/vouch` cards will now credit <@{userid}> instead of your own account.")
+    await ctx.send(f"✅ Your `/vouch` cards will now credit <@{userid}> instead of your own account.")
 
 
-# ── /vouch (slash, DM-enabled) + .vouch (prefix) — shared logic ──────────────
+# ── /vouch (slash, DM-enabled) — shared logic ──────────────
 def _is_vouch_authorized(user_id: int) -> bool:
     """Works in DMs too: looks the user up across every guild the bot shares
     with them instead of relying on a guild context."""
@@ -3373,50 +4527,138 @@ def _is_vouch_authorized(user_id: int) -> bool:
     return False
 
 
-def _build_vouch_text(user_id: int, product: str, price: str, payment: str) -> str:
+_CUR_WORDS = {"usd": "$", "dollar": "$", "dollars": "$", "eur": "€", "euro": "€", "euros": "€", "inr": "₹", "rs": "₹",
+              "rupee": "₹", "rupees": "₹", "gbp": "£", "pound": "£", "pounds": "£"}
+
+
+def _norm_money(text):
+    """'0.80euro' -> '€0.80' ;  '5$' -> '$5' ;  '₹100' -> '₹100' ;  None if there is no currency."""
+    t = str(text or "").strip().lower().strip("[]")
+    m = _re.search(r"(\d+(?:[.,]\d+)?)", t)
+    if not m:
+        return None
+    number = m.group(1).replace(",", ".")
+    rest = t[:m.start()] + " " + t[m.end():]
+    symbol = next((c for c in rest if c in "$£€₹"), None)
+    if not symbol:
+        symbol = next((_CUR_WORDS[w] for w in _re.findall(r"[a-z]+", rest) if w in _CUR_WORDS), None)
+    return f"{symbol}{number}" if symbol else None
+
+
+def _vouch_money_problem(label: str, value: str):
+    """Returns (normalized amount, None) or (None, error text) following the vouch rules."""
+    norm = _norm_money(value)
+    if not norm:
+        return None, (f"❌ **{label}** needs a number and a currency symbol (`$ £ € ₹`), e.g. `$5` or `0.80€`.")
+    return norm, None
+
+
+def _vouch_text_problem(*texts):
+    blob = " ".join(str(t or "") for t in texts).lower()
+    if _re.search(r"\b(free|giveaway|gift ?card credit|bot currency|investment|doubling)\b", blob):
+        return "❌ Vouches can't be made for free items, giveaways, bot currency or investment/doubling deals."
+    return None
+
+
+def _vouch_target(user_id: int) -> int:
     # If the invoker has set an alt via .setvouchuser, credit that ID instead.
     override = vouch_users_col.find_one({"user_id": user_id})
-    target_id = override["vouch_user_id"] if override else user_id
-    return f"+rep <@{target_id}> | Legit Got **{product}** in {price} | {payment} • TYSM"
+    return override["vouch_user_id"] if override else user_id
 
 
-@bot.command(name="vouch")
-async def vouch_cmd(ctx, *, args: str = None):
-    """Prefix command: .vouch [Product] [Price] [Payment Method]
+def _build_vouch_text(user_id: int, product: str, price: str, payment: str) -> str:
+    """Purchase vouch:  +rep @seller | Legit Got **product** for $5 | UPI • TYSM"""
+    return f"+rep <@{_vouch_target(user_id)}> | Legit Got **{product}** for {_norm_money(price) or price} | {payment} • TYSM"
 
-    Generates a copyable vouch card for the buyer to paste in the vouch
-    channel. Works in both guild channels and DMs.
-    """
-    parts = _re.findall(r"\[(.+?)\]", args or "")
-    if len(parts) < 3:
-        return await ctx.send(
-            "❌ Usage: `.vouch [Product] [Price] [Payment Method]`\n"
-            "Example: `.vouch [1x Gemini Ai 12m Link] [0.80euro] [LTC]`")
-    product, price, payment = (p.strip() for p in parts[:3])
 
-    if not _is_vouch_authorized(ctx.author.id):
-        return await ctx.send("❌ Only sellers/dealers can use this command.")
+def _build_mm_vouch_text(user_id: int, amount: str, deal: str) -> str:
+    """Middleman vouch:  +rep @mm [$200] Middleman Used For UPI to PayPal Exchange"""
+    return f"+rep <@{_vouch_target(user_id)}> [{amount}] Middleman Used For {deal} • TYSM"
 
-    vouch_text = _build_vouch_text(ctx.author.id, product, price, payment)
-    await ctx.send(view=VouchCopyView(vouch_text))
+
+def _build_exchange_vouch_text(user_id: int, amount: str, receiving: str, sending: str) -> str:
+    """Exchange vouch:  +rep @exchanger [$100] Bank to PayPal"""
+    return f"+rep <@{_vouch_target(user_id)}> [{amount}] {receiving} to {sending} • TYSM"
+
+
+def _make_vouch(kind: str, user_id: int, f: dict):
+    """-> (vouch text, None) or (None, error). kind: purchase | mm | exchange."""
+    if kind == "purchase":
+        if not (f.get("product") and f.get("price")):
+            return None, "❌ A purchase vouch needs the **product** and the **price**, e.g. `1x Nitro Boost` and `$5`."
+        price, err = _vouch_money_problem("price", f["price"])
+        if err:
+            return None, err
+        err = _vouch_text_problem(f["product"])
+        if err:
+            return None, err
+        return _build_vouch_text(user_id, f["product"].strip(), price, (f.get("payment") or "UPI").strip()), None
+    if kind == "mm":
+        if not (f.get("amount") and f.get("deal")):
+            return None, ("❌ A middleman vouch needs the **amount held** and **what the deal was**, e.g. `$200` and "
+                          "`UPI to PayPal Exchange`.")
+        amount, err = _vouch_money_problem("amount held", f["amount"])
+        if err:
+            return None, err
+        err = _vouch_text_problem(f["deal"])
+        if err:
+            return None, err
+        return _build_mm_vouch_text(user_id, amount, f["deal"].strip()), None
+    if kind == "exchange":
+        if not (f.get("amount") and f.get("receiving") and f.get("sending")):
+            return None, ("❌ An exchange vouch needs the **amount**, the **receiving** platform and the **sending** platform, "
+                          "e.g. `$100`, `Bank`, `PayPal`.")
+        amount, err = _vouch_money_problem("amount", f["amount"])
+        if err:
+            return None, err
+        return _build_exchange_vouch_text(user_id, amount, f["receiving"].strip(), f["sending"].strip()), None
+    return None, "❌ Unknown vouch type."
 
 
 # Registered globally (not guild-scoped) since guild-only commands never show
 # up in DMs. allowed_installs + allowed_contexts is what makes Discord surface
 # this command inside DM channels. Requires discord.py >= 2.4.
-@bot.tree.command(name="vouch", description="Get a copyable vouch card to hand to a buyer")
-@app_commands.describe(product="What was purchased, e.g. 1x Gemini Ai 12m Link",
-                       price="Amount paid, e.g. 0.80euro",
-                       payment="Payment method, e.g. UPI, LTC")
-@app_commands.allowed_installs(guilds=True, users=True)
-@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-async def slash_vouch(inter: discord.Interaction, product: str, price: str, payment: str):
+#
+# /vouch is a GROUP with one subcommand per type, so after the person picks
+# "exchange" (or "purchase" / "middleman") Discord only lists the fields that
+# subcommand needs, instead of every field for every type.
+vouch_group = app_commands.Group(
+    name="vouch",
+    description="Get a copyable vouch card (purchase, middleman or exchange)",
+    allowed_installs=app_commands.AppInstallationType(guild=True, user=True),
+    allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=True, private_channel=True),
+)
+bot.tree.add_command(vouch_group)
+
+
+async def _slash_vouch_send(inter: discord.Interaction, kind: str, **fields):
     if not _is_vouch_authorized(inter.user.id):
         return await inter.response.send_message(
             "❌ Only sellers/dealers can use this command.", ephemeral=True)
+    text, err = _make_vouch(kind, inter.user.id, fields)
+    if err:
+        return await inter.response.send_message(err, ephemeral=True)
+    await inter.response.send_message(view=VouchCopyView(text))
 
-    vouch_text = _build_vouch_text(inter.user.id, product, price, payment)
-    await inter.response.send_message(view=VouchCopyView(vouch_text))
+
+@vouch_group.command(name="purchase", description="Purchase vouch — what you bought, price and payment method")
+@app_commands.describe(product="What was bought, e.g. 1x Nitro Boost", price="Amount paid with symbol, e.g. $5",
+                       payment="Payment method, e.g. UPI, LTC (default UPI)")
+async def slash_vouch_purchase(inter: discord.Interaction, product: str, price: str, payment: str = None):
+    await _slash_vouch_send(inter, "purchase", product=product, price=price, payment=payment)
+
+
+@vouch_group.command(name="middleman", description="Middleman vouch — amount held and what the deal was")
+@app_commands.describe(amount="Amount held with symbol, e.g. $200", deal="What the deal was, e.g. UPI to PayPal Exchange")
+async def slash_vouch_mm(inter: discord.Interaction, amount: str, deal: str):
+    await _slash_vouch_send(inter, "mm", amount=amount, deal=deal)
+
+
+@vouch_group.command(name="exchange", description="Exchange vouch — amount, receiving and sending platform")
+@app_commands.describe(amount="Amount with symbol, e.g. $100", receiving="Receiving platform, e.g. Bank",
+                       sending="Sending platform, e.g. PayPal")
+async def slash_vouch_exchange(inter: discord.Interaction, amount: str, receiving: str, sending: str):
+    await _slash_vouch_send(inter, "exchange", amount=amount, receiving=receiving, sending=sending)
 
 
 
@@ -3442,39 +4684,16 @@ class VerifyView(ui.View):
 
 
 VERIFY_EMBED_DESCRIPTION = (
-    f"<a:blueverify:1569418575574212860> **Welcome to {SHOP_NAME}!**\n\n"
-    "<:rules1:1569433619053944933> To access the server, please verify using **Verify 1** or **Verify 2** below.\n"
-    "<a:65023lightning:1569418512831619187> If one option doesn't work, simply use the other.\n\n"
-    "### <:BlueStar:1569418518062039161> Why verify?\n"
-    "<:dot:1569418634470883403> Keep the server safe from spam and unauthorized accounts.\n"
-    "<:dot:1569418634470883403> Stay connected in case Discord ever removes or terminates the server.\n\n"
-    "### <:tix:1569433640570720268> Need help?\n"
+    f"☑️ **Welcome to {SHOP_NAME}!**\n\n"
+    "📋 To access the server, please verify using **Verify 1** or **Verify 2** below.\n"
+    "⚡ If one option doesn't work, simply use the other.\n\n"
+    "### ⭐ Why verify?\n"
+    "• Keep the server safe from spam and unauthorized accounts.\n"
+    "• Stay connected in case Discord ever removes or terminates the server.\n\n"
+    "### 🎫 Need help?\n"
     "Open a ticket in <#1515371239537905776> and provide proof of the verification error.\n\n"
-    f"-# <:tick:1569433635717644318> Thank you for helping keep **{SHOP_NAME}** secure!"
+    f"-# ✅ Thank you for helping keep **{SHOP_NAME}** secure!"
 )
-
-
-@bot.command()
-async def verify(ctx):
-    """Send the server verification panel — 🔐 Verify 1 + 🛡️ Verify 2 buttons."""
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ You don't have permission.")
-    url1 = _get_verify_url("VERIFY_1_URL")
-    url2 = _get_verify_url("VERIFY_2_URL")
-    if not url1 or not url2:
-        missing = []
-        if not url1: missing.append("`VERIFY_1_URL`")
-        if not url2: missing.append("`VERIFY_2_URL`")
-        return await ctx.send(
-            f"❌ {', '.join(missing)} is missing or invalid (must start with `http://` or `https://`).\n"
-            "Set it in your bot's secrets/env and **restart the bot**, then run `.verify` again."
-        )
-    embed = discord.Embed(description=VERIFY_EMBED_DESCRIPTION, color=discord.Color.blue())
-    await ctx.send(embed=embed, view=VerifyView(url1, url2))
-    try:
-        await ctx.message.delete()
-    except Exception:
-        pass
 
 
 # NOTE: the standalone "/verify" slash command has been merged into the single
@@ -3512,10 +4731,10 @@ async def deal(ctx, *, args=""):
         if not deal_doc:
             return await ctx.send(embed=make_embed("❌ No Active Deal", "There is no active deal in this channel.", discord.Color.red()))
         confirm_embed = make_embed(
-            title="<:cart:1569418599381340360> Mark Deal as Done?",
+            title="🛒 Mark Deal as Done?",
             description=f"Are you sure you want to mark this deal as complete?\n<@{deal_doc['buyer']}> will be asked to confirm delivery.",
             color=discord.Color.orange(),
-            fields=[("<:blue_box:1569418546851877015> Product", deal_doc["product"], True), ("<:cash:1569418614069665812> Amount", deal_doc["amount"], True)])
+            fields=[("🔹 Product", deal_doc["product"], True), ("💵 Amount", deal_doc["amount"], True)])
 
         class DealDoneConfirmView(ui.View):
             def __init__(self_inner):
@@ -3526,13 +4745,13 @@ async def deal(ctx, *, args=""):
                 if interaction.user.id != ctx.author.id:
                     return await interaction.response.send_message("Only the dealer can confirm.", ephemeral=True)
                 delivery_embed = make_embed(
-                    title="<:cart:1569418599381340360> Delivery Confirmation Required",
+                    title="🛒 Delivery Confirmation Required",
                     description=f"<@{deal_doc['buyer']}>, please confirm you received your item.",
                     color=discord.Color.blurple(),
-                    fields=[("<:blue_box:1569418546851877015> Product", deal_doc["product"], True), ("<:cash:1569418614069665812> Amount", deal_doc["amount"], True)],
+                    fields=[("🔹 Product", deal_doc["product"], True), ("💵 Amount", deal_doc["amount"], True)],
                     footer="Click 'Confirm Delivery' once you've received your product.")
                 await interaction.response.edit_message(
-                    embed=make_embed("<:tick:1569433635717644318> Sent", "Delivery confirmation sent to the buyer.", discord.Color.green()), view=None)
+                    embed=make_embed("✅ Sent", "Delivery confirmation sent to the buyer.", discord.Color.green()), view=None)
                 await ctx.send(content=f"<@{deal_doc['buyer']}>", embed=delivery_embed, view=PostDealConfirmView())
                 self_inner.stop()
 
@@ -3569,11 +4788,11 @@ async def deal(ctx, *, args=""):
         "channel_id": ctx.channel.id, "buyer_id": buyer.id, "dealer_id": ctx.author.id,
         "product": product, "amount": amount}}, upsert=True)
     preview_embed = make_embed(
-        title="<a:fusionnote:1569418670982037737> Deal Proposal",
+        title="📝 Deal Proposal",
         description=f"<@{buyer.id}>, please review the deal details below and confirm if everything is correct.",
         color=discord.Color.orange(),
-        fields=[("<:user:1569433647906295818> Buyer", f"<@{buyer.id}>", True), ("<:sellerITS:1569433623613018172> Dealer", f"<@{ctx.author.id}>", True),
-                ("<:blue_box:1569418546851877015> Product", product, False), ("<:cash:1569418614069665812> Amount", amount, False)],
+        fields=[("👤 Buyer", f"<@{buyer.id}>", True), ("🏪 Dealer", f"<@{ctx.author.id}>", True),
+                ("🔹 Product", product, False), ("💵 Amount", amount, False)],
         footer="Only the buyer can confirm or cancel this deal.")
     await ctx.send(content=f"<@{buyer.id}>", embed=preview_embed, view=DealConfirmView())
 
@@ -3607,7 +4826,8 @@ async def reopen(ctx):
     if owner:
         overwrites[owner] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
     await ctx.channel.edit(overwrites=overwrites)
-    await ctx.send(embed=make_embed("🔓 Ticket Reopened", "Buyer access has been restored.", discord.Color.green()))
+    stopped = _cancel_auto_delete(ctx.channel.id)
+    await ctx.send(embed=make_embed("🔓 Ticket Reopened", "Buyer access has been restored." + ("\nAuto-delete cancelled." if stopped else ""), discord.Color.green()))
 
 @bot.command()
 async def rename(ctx, *, new_name):
@@ -3674,13 +4894,13 @@ async def dispute(ctx, *, reason: str = "No reason provided."):
         return await ctx.send(embed=make_embed("❌ Access Denied", "Only the buyer or a dealer can raise a dispute.", discord.Color.red()))
     head_dealer_role = ctx.guild.get_role(HEAD_DEALER_ROLE_ID)
     dispute_embed = make_embed(
-        title="<:scam:1569433621326995486> Dispute Raised",
+        title="🚫 Dispute Raised",
         description=f"A dispute has been raised in this ticket by {ctx.author.mention}.",
         color=discord.Color.red(),
-        fields=[("<:user:1569433647906295818> Raised By", ctx.author.mention, True),
-                ("<:blue_box:1569418546851877015> Product", deal_doc["product"] if deal_doc else "N/A", True),
-                ("<:cash:1569418614069665812> Amount", deal_doc["amount"] if deal_doc else "N/A", True),
-                ("<a:fusionnote:1569418670982037737> Reason", reason, False), ("<:bot_pin:1569418594507296881> Channel", ctx.channel.mention, False)],
+        fields=[("👤 Raised By", ctx.author.mention, True),
+                ("🔹 Product", deal_doc["product"] if deal_doc else "N/A", True),
+                ("💵 Amount", deal_doc["amount"] if deal_doc else "N/A", True),
+                ("📝 Reason", reason, False), ("📌 Channel", ctx.channel.mention, False)],
         footer="A Head Dealer will review this shortly.")
     await ctx.send(content=head_dealer_role.mention if head_dealer_role else "", embed=dispute_embed)
     log_ch = bot.get_channel(TRANSCRIPT_CHANNEL_ID)
@@ -3704,32 +4924,11 @@ async def tickettransfer(ctx, new_dealer: discord.Member):
     try:
         await new_dealer.send(embed=make_embed("📨 Ticket Transferred To You",
             f"{ctx.author.mention} has transferred a ticket to you.", discord.Color.blurple(),
-            fields=[("<:bot_pin:1569418594507296881> Channel", ctx.channel.mention, False), ("🏠 Server", ctx.guild.name, False)],
+            fields=[("📌 Channel", ctx.channel.mention, False), ("🏠 Server", ctx.guild.name, False)],
             footer="Head over to the ticket channel to assist."))
     except discord.Forbidden:
         pass
 
-@bot.command()
-async def remind(ctx, minutes: int, *, message: str = "This is your reminder!"):
-    if not (ctx.channel.name.startswith("ticket-") or ctx.channel.name.startswith("buy-") or ctx.channel.name.startswith("support-")):
-        return await ctx.send(embed=make_embed("❌ Not a Ticket", "This command only works in ticket channels.", discord.Color.red()))
-    if not can_manage_ticket(ctx.author):
-        return await ctx.send(embed=make_embed("❌ Access Denied", "You need Dealer or Ticket Manager role.", discord.Color.red()))
-    if minutes < 1 or minutes > 1440:
-        return await ctx.send(embed=make_embed("❌ Invalid Time", "Please provide a time between 1 and 1440 minutes.", discord.Color.red()))
-    await ctx.send(embed=make_embed("<:time:1569433638205005975> Reminder Set", f"I'll remind you in **{minutes} minute(s)**.",
-        discord.Color.blurple(), fields=[("📝 Message", message, False)], footer=f"Set by {ctx.author.display_name}"))
-    channel_id, author_id, author_name = ctx.channel.id, ctx.author.id, ctx.author.display_name
-
-    async def send_reminder():
-        await asyncio.sleep(minutes * 60)
-        ch = bot.get_channel(channel_id)
-        if ch:
-            await ch.send(content=f"<@{author_id}>", embed=make_embed(
-                "<:time:1569433638205005975> Reminder", message, discord.Color.gold(),
-                footer=f"Reminder set {minutes} minute(s) ago by {author_name}"))
-
-    asyncio.create_task(send_reminder())
 
 @bot.command()
 async def call(ctx, member: discord.Member = None):
@@ -3745,11 +4944,11 @@ async def call(ctx, member: discord.Member = None):
         if not member:
             return await ctx.send(embed=make_embed("❌ User Not Found", "The ticket owner is no longer in the server.", discord.Color.red()))
     try:
-        await member.send(embed=make_embed("<a:announcement:1569418535405617255> You're Being Called!", f"**{ctx.author.display_name}** is calling you in your ticket.",
+        await member.send(embed=make_embed("📢 You're Being Called!", f"**{ctx.author.display_name}** is calling you in your ticket.",
             discord.Color.orange(),
-            fields=[("<:bot_pin:1569418594507296881> Channel", ctx.channel.mention, False), ("🏠 Server", ctx.guild.name, False)],
+            fields=[("📌 Channel", ctx.channel.mention, False), ("🏠 Server", ctx.guild.name, False)],
             footer="Please head back to your ticket channel."))
-        await ctx.send(embed=make_embed("<a:announcement:1569418535405617255> Called!", f"{member.mention} has been DM'd to return to this ticket.", discord.Color.green()))
+        await ctx.send(embed=make_embed("📢 Called!", f"{member.mention} has been DM'd to return to this ticket.", discord.Color.green()))
     except discord.Forbidden:
         await ctx.send(embed=make_embed("⚠️ DM Failed", f"Could not DM {member.mention} — their DMs are closed. Pinging them here instead.", discord.Color.orange()))
         await ctx.send(content=f"Hey {member.mention}, you're needed in this ticket!")
@@ -3764,9 +4963,59 @@ async def transcript(ctx):
     ticket = tickets_col.find_one({"channel_id": ctx.channel.id})
     buyer_id = ticket["owner_id"] if ticket else None
     await send_html_transcript(ctx.channel, buyer_id)
-    await ctx.send(embed=make_embed("<:tick:1569433635717644318> Transcript Sent",
+    await ctx.send(embed=make_embed("✅ Transcript Sent",
         "The transcript has been posted to the log channel" + (f" and DMed to <@{buyer_id}>." if buyer_id else "."),
         discord.Color.green()))
+
+_PROOF_GALLERY_URL = "https://discord.com"
+
+async def _proof_upload_all(attachments):
+    """Download + re-host every image; returns a list of permanent URLs."""
+    urls = []
+    for att in attachments:
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(att.url) as resp:
+                    data = await resp.read()
+        except Exception:
+            data = None
+        perm = await upload_to_imgbb(data, att.filename) if data else None
+        urls.append(perm or att.url)
+    return urls
+
+def _proof_gallery(first_embed, urls):
+    """Embeds sharing one url are shown by Discord as a single image gallery."""
+    first_embed.url = _PROOF_GALLERY_URL
+    first_embed.set_image(url=urls[0])
+    embeds = [first_embed]
+    for u in urls[1:4]:
+        e = discord.Embed(url=_PROOF_GALLERY_URL)
+        e.set_image(url=u)
+        embeds.append(e)
+    return embeds
+
+async def _post_proof(proof_ch, dealer_id, member, amount, item, urls, footer_text):
+    """Posts the proof (up to 4 images per gallery, more images -> extra galleries)."""
+    chunks = [urls[i:i + 4] for i in range(0, len(urls), 4)]
+    foot = f"{SHOP_NAME} • {footer_text}"
+    for n, chunk in enumerate(chunks):
+        if n == 0:
+            first = make_embed(
+                title="✅ Proof Of Delivery",
+                description=f"### 🛍️ {item}\n-# Delivered successfully — thank you for shopping with us!",
+                color=discord.Color.green(),
+                fields=[("👤 Buyer", f"<@{member.id}>", True),
+                        ("🛡️ Dealer", f"<@{dealer_id}>", True),
+                        ("💵 Amount", f"**{amount}**", True)],
+                thumbnail=member.display_avatar.url,
+                footer=foot)
+        else:
+            first = make_embed(
+                title="📸 Additional Proof",
+                description=f"### 🛍️ {item}",
+                color=discord.Color.green(), footer=foot)
+        first.timestamp = discord.utils.utcnow()
+        await proof_ch.send(embeds=_proof_gallery(first, chunk))
 
 @bot.command()
 async def proofsend(ctx, member: discord.Member, amount: str, *, item: str):
@@ -3774,22 +5023,14 @@ async def proofsend(ctx, member: discord.Member, amount: str, *, item: str):
         return await ctx.send(embed=make_embed("❌ Access Denied", "Only dealers can use `.proofsend`.", discord.Color.red()))
     if not ctx.message.attachments:
         return await ctx.send(embed=make_embed("❌ No Image",
-            "Please attach a proof image to the command message.\n**Usage:** `.proofsend @user <amount> <item>` with an image attached.",
+            "Please attach a proof image to the command message.\n**Usage:** `.proofsend @user <amount> <item>` with one or more images attached.",
             discord.Color.red()))
     images = [a for a in ctx.message.attachments if a.content_type and a.content_type.startswith("image/")]
     if not images:
         return await ctx.send(embed=make_embed("❌ Invalid Attachment",
             "The attached file is not an image. Please attach a PNG, JPG, or similar image file.", discord.Color.red()))
-    processing_msg = await ctx.send(embed=make_embed("<a:bot_loading:1569418586680991776> Processing...", "Uploading proof image to permanent storage...", discord.Color.blurple()))
-    att = images[0]
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(att.url) as resp:
-                img_bytes = await resp.read()
-    except Exception:
-        img_bytes = None
-    permanent_url = await upload_to_imgbb(img_bytes, att.filename) if img_bytes else None
-    final_url = permanent_url or att.url
+    processing_msg = await ctx.send(embed=make_embed("⏳ Processing...", "Uploading proof images to permanent storage...", discord.Color.blurple()))
+    urls = await _proof_upload_all(images)
     footer_text = "Proof Of Delivery"
     try:
         await processing_msg.delete()
@@ -3799,23 +5040,11 @@ async def proofsend(ctx, member: discord.Member, amount: str, *, item: str):
     if not proof_ch:
         return await ctx.send(embed=make_embed("❌ Proof Channel Not Found",
             "Could not find the proof channel. Check your PROOF_CHANNEL_ID config.", discord.Color.red()))
-    await proof_ch.send(embed=make_embed(title=f"# Sold {item}",
-        description=(f"**Dealer:** <@{ctx.author.id}>\n**Buyer:** <@{member.id}>\n**Amount:** {amount}"),
-        color=discord.Color.green(), image=final_url, footer=footer_text))
-    await ctx.send(embed=make_embed("<:tick:1569433635717644318> Proof Posted", f"Proof for **{item}** has been posted to <#{PROOF_CHANNEL_ID}>.",
+    await _post_proof(proof_ch, ctx.author.id, member, amount, item, urls, footer_text)
+    await ctx.send(embed=make_embed("✅ Proof Posted", f"Proof for **{item}** ({len(urls)} image{'s' if len(urls) != 1 else ''}) has been posted to <#{PROOF_CHANNEL_ID}>.",
         discord.Color.green(),
-        fields=[("<:user:1569433647906295818> Buyer", member.mention, True), ("<:cash:1569418614069665812> Amount", amount, True), ("📦 Item", item, False)],
+        fields=[("👤 Buyer", member.mention, True), ("💵 Amount", amount, True), ("📦 Item", item, False)],
         footer=footer_text))
-    for extra in images[1:]:
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(extra.url) as resp:
-                    extra_bytes = await resp.read()
-            extra_url = await upload_to_imgbb(extra_bytes, extra.filename) or extra.url
-        except Exception:
-            extra_url = extra.url
-        await proof_ch.send(embed=make_embed(title=f"📸 Additional Proof — {item}",
-            color=discord.Color.green(), image=extra_url, footer=footer_text))
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  PREFIX COMMANDS — SHOP SYSTEM
@@ -3826,35 +5055,29 @@ async def setshopadminrole(ctx, role: discord.Role):
     if ctx.author.id != ctx.guild.owner_id:
         return await ctx.send("❌ Server owner only.")
     set_config(ctx.guild.id, "shop_admin_role", role.id)
-    await ctx.send(f"<:tick:1569433635717644318> Shop admin role set to {role.mention}.")
+    await ctx.send(f"✅ Shop admin role set to {role.mention}.")
 
 @bot.command(name="orderbanner")
 async def orderbanner(ctx, image_link: str):
     if not is_shop_admin_check(ctx.author, ctx.guild.id):
         return await ctx.send("❌ Shop admin role required.")
     set_config(ctx.guild.id, "order_banner", image_link)
-    await ctx.send("<:tick:1569433635717644318> Order complete banner updated!")
+    await ctx.send("✅ Order complete banner updated!")
 
-@bot.command(name="feedbackbanner")
-async def feedbackbanner(ctx, image_link: str):
-    if not is_shop_admin_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ Shop admin role required.")
-    set_config(ctx.guild.id, "feedback_banner", image_link)
-    await ctx.send("<:tick:1569433635717644318> Feedback banner updated!")
 
 @bot.command(name="setfeedbackchannel")
 async def setfeedbackchannel(ctx, channel: discord.TextChannel):
     if not is_shop_admin_check(ctx.author, ctx.guild.id):
         return await ctx.send("❌ Shop admin role required.")
     set_config(ctx.guild.id, "feedback_channel", channel.id)
-    await ctx.send(f"<:tick:1569433635717644318> Feedback log channel set to {channel.mention}")
+    await ctx.send(f"✅ Feedback log channel set to {channel.mention}")
 
 @bot.command(name="setorderchannel")
 async def setorderchannel(ctx, channel: discord.TextChannel):
     if not is_shop_admin_check(ctx.author, ctx.guild.id):
         return await ctx.send("❌ Shop admin role required.")
     set_config(ctx.guild.id, "order_channel", channel.id)
-    await ctx.send(f"<:tick:1569433635717644318> Order complete channel set to {channel.mention}")
+    await ctx.send(f"✅ Order complete channel set to {channel.mention}")
 
 @bot.command(name="changeorderno")
 async def changeorderno(ctx, number: int = None):
@@ -3868,7 +5091,7 @@ async def changeorderno(ctx, number: int = None):
         {"$set": {"order_counter": number - 1}},
         upsert=True
     )
-    await ctx.send(f"<:tick:1569433635717644318> Order counter updated — next order will be **#{number}**")
+    await ctx.send(f"✅ Order counter updated — next order will be **#{number}**")
 
 @bot.command(name="ordercomplete")
 async def ordercomplete(ctx, *, args: str):
@@ -3962,14 +5185,14 @@ async def ordercomplete(ctx, *, args: str):
         order_ch = ctx.channel
 
     order_embed = discord.Embed(
-        title="<a:blueverify:1569418575574212860> Order Completed",
+        title="☑️ Order Completed",
         color=0x5865F2, timestamp=now)
     order_embed.add_field(
-        name=f"<:cart:1569418599381340360> Order Number: #{order_num}",
+        name=f"🛒 Order Number: #{order_num}",
         value=(
-            f"<:curvedarrow:1569418631803310231> <:Buyer:1569418523015389428> **Buyer:** {buyer.mention}\n"
-            f"<:curvedarrow:1569418631803310231> <:blue_box:1569418546851877015> **Product:** {product}\n"
-            f"<:curvedarrow:1569418631803310231> <:cash:1569418614069665812> **Price:** {amount}"
+            f"↪️ 👤 **Buyer:** {buyer.mention}\n"
+            f"↪️ 📦 **Product:** {product}\n"
+            f"↪️ 💵 **Price:** {amount}"
         ), inline=False)
     if order_banner:
         order_embed.set_image(url=order_banner)
@@ -4003,12 +5226,12 @@ async def ordercomplete(ctx, *, args: str):
     try:
         _dm = await buyer.send(embed=fb_embed, view=fb_view)
         _remember_feedback_request(_dm.id, fb_view)
-        await ctx.send(f"<:tick:1569433635717644318> Order #{order_num} completed. Feedback DM sent to {buyer.mention}.")
+        await ctx.send(f"✅ Order #{order_num} completed. Feedback DM sent to {buyer.mention}.")
     except discord.Forbidden:
         await ctx.send(
-            f"<:tick:1569433635717644318> Order #{order_num} completed. ⚠️ Could not DM {buyer.mention} — their DMs are closed.")
+            f"✅ Order #{order_num} completed. ⚠️ Could not DM {buyer.mention} — their DMs are closed.")
     except Exception as e:
-        await ctx.send(f"<:tick:1569433635717644318> Order #{order_num} completed. ⚠️ Feedback DM failed: `{e}`")
+        await ctx.send(f"✅ Order #{order_num} completed. ⚠️ Feedback DM failed: `{e}`")
 
 
 async def _send_ltc_balance_embed(ctx_or_inter, address: str, is_slash: bool = False):
@@ -4022,7 +5245,7 @@ async def _send_ltc_balance_embed(ctx_or_inter, address: str, is_slash: bool = F
         else:
             await ctx_or_inter.send(content=content, embed=embed)
 
-    await _reply("<:curvedarrow:1569418631803310231> Fetching balance…")
+    await _reply("↪️ Fetching balance…")
     data = await _fetch_ltc_address_full(address)
     if not data:
         return await _reply("❌ Could not reach BlockCypher, or that address is invalid. Try again shortly.")
@@ -4038,36 +5261,20 @@ async def _send_ltc_balance_embed(ctx_or_inter, address: str, is_slash: bool = F
         tx_val = tx.get("value", 0) / 1e8
         spent = tx.get("spent", False)
         tx_type = "Sent" if spent else "Received"
-        tx_lines.append(f"<:curvedarrow:1569418631803310231> **{tx_type}** · `${tx_val * usd_rate:.2f}`\n[View transaction](https://live.blockcypher.com/ltc/tx/{tx_hash}/)")
-    e = discord.Embed(title=f"{address[:18]}…{address[-6:]} · Balance", color=0x5865F2,
+        tx_lines.append(f"↪️ **{tx_type}** · `${tx_val * usd_rate:.2f}`\n[View transaction](https://live.blockcypher.com/ltc/tx/{tx_hash}/)")
+    e = discord.Embed(title=f"{PE('ltc', '🪙')} {address[:18]}…{address[-6:]} · Balance", color=0x5865F2,
                       timestamp=datetime.datetime.now(datetime.timezone.utc))
-    e.add_field(name="<:cash:1569418614069665812> Pending Balance",
+    e.add_field(name="💵 Pending Balance",
         value=f"`{pending_ltc * eur_rate:.2f} € | {pending_ltc * usd_rate:.2f} $ | {pending_ltc:.6f} LTC`", inline=False)
-    e.add_field(name="<:cash:1569418614069665812> Confirmed Balance",
+    e.add_field(name="💵 Confirmed Balance",
         value=f"`{confirmed_ltc * eur_rate:.2f} € | {confirmed_ltc * usd_rate:.2f} $ | {confirmed_ltc:.6f} LTC`", inline=False)
-    e.add_field(name="<:cash:1569418614069665812> Total Amount Received",
+    e.add_field(name="💵 Total Amount Received",
         value=f"`{total_ltc * eur_rate:.2f} € | {total_ltc * usd_rate:.2f} $ | {total_ltc:.6f} LTC`", inline=False)
-    e.add_field(name="<:blue1:1569418543345438840> Last 3 Transactions",
+    e.add_field(name="🔷 Last 3 Transactions",
         value="\n\n".join(tx_lines) if tx_lines else "*No recent transactions*", inline=False)
     e.set_footer(text="The only utility bot you need")
     await _reply(embed=e)
 
-
-@bot.command(name="mybal")
-async def mybal(ctx):
-    address = _get_ltc(ctx.author.id)
-    if not address:
-        return await ctx.send("<:blue1:1569418543345438840> You haven't set an LTC wallet yet. Use `.setltc <address>` (or `.setmybal <address>`) first.")
-    await _send_ltc_balance_embed(ctx, address)
-
-@bot.tree.command(name="mybal", description="Check the LTC balance of your saved default address")
-@app_commands.allowed_installs(guilds=True, users=True)
-@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-async def slash_mybal_check(inter: discord.Interaction):
-    address = _get_ltc(inter.user.id)
-    if not address:
-        return await inter.response.send_message("<:blue1:1569418543345438840> You haven't set an LTC wallet yet. Use `/setmybal` first.")
-    await _send_ltc_balance_embed(inter, address, is_slash=True)
 
 @bot.command(name="bal")
 async def bal(ctx, address: str):
@@ -4081,134 +5288,10 @@ async def bal(ctx, address: str):
 async def slash_bal(inter: discord.Interaction, address: str):
     await _send_ltc_balance_embed(inter, address, is_slash=True)
 
-@bot.command(name="setmybal")
-async def setmybal(ctx, address: str):
-    """Alias of .setltc — sets the default address .mybal checks."""
-    await setltc(ctx, address)
-
-@bot.tree.command(name="setmybal", description="Set your default LTC address for /mybal")
-@app_commands.describe(address="Your LTC wallet address")
-async def slash_setmybal(inter: discord.Interaction, address: str):
-    ltc_wallets_col.update_one({"user_id": inter.user.id},
-        {"$set": {"ltc_address": address, "updated_at": datetime.datetime.now(datetime.timezone.utc)}}, upsert=True)
-    e = discord.Embed(title="<:tick:1569433635717644318> LTC Wallet Saved", color=0x5865F2,
-                      timestamp=datetime.datetime.now(datetime.timezone.utc))
-    e.add_field(name="\u200b", value=(
-        f"<:Buyer:1569418523015389428> **User:** {inter.user.mention}\n"
-        f"<:blue1:1569418543345438840> <:cash:1569418614069665812> **Address:** `{address}`"), inline=False)
-    e.set_footer(text="LTC Wallet")
-    await inter.response.send_message(embed=e)
-
-@bot.command(name="addbal")
-async def addbal(ctx, member: discord.Member, amount: float):
-    if not is_shop_admin_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ Shop admin role required.")
-    _add_balance(member.id, amount)
-    new_bal = _get_balance(member.id)
-    e = discord.Embed(color=0x57F287, description=(
-        f"<:tick:1569433635717644318> Added `${amount:.2f}` to {member.mention}'s balance.\n"
-        f"<:cash:1569418614069665812> **New Balance:** `${new_bal:.2f}`"))
-    await ctx.send(embed=e)
-
-@bot.command(name="ctest")
-async def ctest(ctx):
-    """Sends every custom emoji this server has, so you can eyeball that
-    they all rendered/uploaded correctly after a migration. Prefix-only —
-    purely a visual sanity check, no need for a slash version."""
-    try:
-        # Fetch live from Discord's API instead of trusting the gateway
-        # cache — the cache can lag behind (e.g. emojis added/removed after
-        # the bot connected), which was making this look like it only
-        # listed a fixed handful of "hardcoded" emojis instead of every
-        # custom emoji actually on the server.
-        emojis = await ctx.guild.fetch_emojis()
-    except discord.HTTPException:
-        emojis = ctx.guild.emojis  # fall back to the cache if the API call fails
-    if not emojis:
-        return await ctx.send("❌ This server has no custom emojis.")
-    emojis = sorted(emojis, key=lambda e: e.name.lower())
-    chunk, chunks = "", []
-    for e in emojis:
-        line = f"{e} `{e.name}`\n"
-        if len(chunk) + len(line) > 1900:
-            chunks.append(chunk)
-            chunk = ""
-        chunk += line
-    if chunk:
-        chunks.append(chunk)
-    await ctx.send(f"Found **{len(emojis)}** custom emoji(s) on this server:")
-    for c in chunks:
-        await ctx.send(c)
-
-@bot.command(name="calc")
-async def calc(ctx, *, expression: str):
-    await ctx.send(embed=_build_calc_embed(expression))
-
-@bot.tree.command(name="calc", description="Evaluate a math expression")
-@app_commands.describe(expression="e.g. (12 + 8) * 3 / 4")
-@app_commands.allowed_installs(guilds=True, users=True)
-@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-async def slash_calc(inter: discord.Interaction, expression: str):
-    await inter.response.send_message(embed=_build_calc_embed(expression))
-
-@bot.command(name="afk")
-async def afk(ctx, *, reason: str = "AFK"):
-    afk_col.update_one(
-        {"user_id": ctx.author.id},
-        {"$set": {"reason": reason, "since": datetime.datetime.now(datetime.timezone.utc)}},
-        upsert=True)
-    e = discord.Embed(color=0x5865F2, description=(
-        f"<:tick:1569433635717644318> {ctx.author.mention} is now AFK: **{reason}**"))
-    await ctx.send(embed=e)
-
-@bot.tree.command(name="afk", description="Set yourself as AFK")
-@app_commands.describe(reason="Why you're AFK (optional)")
-async def slash_afk(inter: discord.Interaction, reason: str = "AFK"):
-    afk_col.update_one(
-        {"user_id": inter.user.id},
-        {"$set": {"reason": reason, "since": datetime.datetime.now(datetime.timezone.utc)}},
-        upsert=True)
-    e = discord.Embed(color=0x5865F2, description=(
-        f"<:tick:1569433635717644318> {inter.user.mention} is now AFK: **{reason}**"))
-    await inter.response.send_message(embed=e)
-
-@bot.command(name="setltc")
-async def setltc(ctx, address: str):
-    ltc_wallets_col.update_one({"user_id": ctx.author.id},
-        {"$set": {"ltc_address": address, "updated_at": datetime.datetime.now(datetime.timezone.utc)}}, upsert=True)
-    e = discord.Embed(title="<:tick:1569433635717644318> LTC Wallet Saved", color=0x5865F2,
-                      timestamp=datetime.datetime.now(datetime.timezone.utc))
-    e.add_field(name="\u200b", value=(
-        f"<:Buyer:1569418523015389428> **User:** {ctx.author.mention}\n"
-        f"<:blue1:1569418543345438840> <:cash:1569418614069665812> **Address:** `{address}`"), inline=False)
-    e.set_footer(text=f"LTC Wallet")
-    await ctx.send(embed=e)
-
-@bot.command(name="tx")
-async def tx_command(ctx, txid: str):
-    if not is_shop_admin_check(ctx.author, ctx.guild.id):
-        return await ctx.send("❌ Shop admin role required.")
-    await ctx.send(f"<:curvedarrow:1569418631803310231> Looking up TX `{txid}`…")
-    data = await _fetch_ltc_tx(txid)
-    if not data:
-        return await ctx.send("❌ Could not fetch that transaction. Double-check the TXID or ensure `BLOCKCYPHER_TOKEN` is set.")
-    confirmations = data.get("confirmations", 0)
-    total_ltc = data.get("total", 0) / 1e8
-    received_at = data.get("received", "Unknown")
-    tx_embed = discord.Embed(title="<:cash:1569418614069665812> Transaction Recorded", color=0xA4C2F4,
-                              timestamp=datetime.datetime.now(datetime.timezone.utc))
-    tx_embed.add_field(name="\u200b", value=(
-        f"<:blue1:1569418543345438840> **TXID:** `{txid}`\n"
-        f"<:cash:1569418614069665812> **Amount:** `{total_ltc:.8f} LTC`\n"
-        f"<:tick:1569433635717644318> **Confirmations:** `{confirmations}`\n"
-        f"<:curvedarrow:1569418631803310231> **Received:** `{received_at}`"), inline=False)
-    tx_embed.set_footer(text=f"BlockCypher • LTC")
-    await ctx.send(embed=tx_embed)
-    await _dm_tx_confirmation(bot, data, txid)
 
 @bot.command(name="checktx")
 async def checktx(ctx, txid: str):
-    await ctx.send(f"<:curvedarrow:1569418631803310231> Checking TX `{txid}`…")
+    await ctx.send(f"↪️ Checking TX `{txid}`…")
     data = await _fetch_ltc_tx(txid)
     if not data:
         return await ctx.send("❌ Transaction not found. Check the TXID or try again later.")
@@ -4216,16 +5299,16 @@ async def checktx(ctx, txid: str):
     total_ltc = data.get("total", 0) / 1e8
     received_at = data.get("received", "Unknown")
     confirmed = confirmations >= 1
-    status_icon = "<:tick:1569433635717644318>" if confirmed else "<:blue1:1569418543345438840>"
+    status_icon = "✅" if confirmed else "🔷"
     status_text = (f"**Confirmed** ({confirmations} confirmation{'s' if confirmations != 1 else ''})"
                    if confirmed else f"**Pending** ({confirmations} confirmations)")
     check_embed = discord.Embed(title=f"{status_icon} Transaction Status",
         color=0x57F287 if confirmed else 0xFEE75C, timestamp=datetime.datetime.now(datetime.timezone.utc))
     check_embed.add_field(name="\u200b", value=(
-        f"<:blue1:1569418543345438840> **TXID:** `{txid}`\n"
-        f"<:cash:1569418614069665812> **Amount:** `{total_ltc:.8f} LTC`\n"
+        f"🔷 **TXID:** `{txid}`\n"
+        f"💵 **Amount:** `{total_ltc:.8f} LTC`\n"
         f"{status_icon} **Status:** {status_text}\n"
-        f"<:curvedarrow:1569418631803310231> **Received:** `{received_at}`"), inline=False)
+        f"↪️ **Received:** `{received_at}`"), inline=False)
     check_embed.set_footer(text=f"BlockCypher • LTC")
     await ctx.send(embed=check_embed)
     if confirmed:
@@ -4239,407 +5322,206 @@ async def checktx(ctx, txid: str):
 
 HELP_CATEGORIES = {
     "🏠 Overview": {
-        "emoji": "🏠",
-        "color": 0x5865F2,
-        "description": "<a:announcement:1569418535405617255> **Prefix:** `.` or `!`  •  **Slash:** `/`\n\n<a:ARROW_2:1569418515943784618> Select a category from the dropdown below to view commands.",
+        "emoji": "🏠", "color": 0x5865F2,
+        "description": "📢 **Prefix:** `.` or `!`  •  **Slash:** `/`\n\n➡️ Select a category from the dropdown below to view commands.",
         "fields": [
-            ("📦 Categories Available", (
-                "🛡️ Moderation\n"
-                "📋 Info & Utility\n"
-                "🔒 Channel Tools\n"
-                "📅 Scheduled Messages\n"
-                "🤖 Auto Tools\n"
-                "<:tix:1569433640570720268> Ticket System\n"
-                "<:cart:1569418599381340360> Shop & LTC\n"
-                "🎮 Fun & Shop Tools\n"
-                "🏪 Store Tools (/store)\n"
-                "🛡️ Server Tools (/server)\n"
-                "🎫 Ticket Tools (/tickettools)\n"
-                "🎉 Giveaways\n"
-                "😀 Emoji Tools\n"
-                "<a:rules:1569433616071532589> TOS Manager\n"
-                "🧾 Customer Verification\n"
-                "⚙️ Config & Admin"
-            ), False),
-            ("🌐 Works in DMs", (
-                "`/vouch`, `/mybal`, `/bal`, `/calc` also work as slash "
-                "commands in your DMs with the bot, not just in the server."
-            ), False),
+            ("📦 Categories Available", "x", False),
         ],
     },
     "🛡️ Moderation": {
-        "emoji": "🛡️",
-        "color": 0xe74c3c,
-        "description": "Moderation commands — requires Mod Role.",
+        "emoji": "🛡️", "color": 0xe74c3c,
+        "description": "Requires Mod Role.",
         "fields": [
-            ("🔒 Moderation Commands", (
+            ("Commands", (
                 "`.ban @user [reason]` — ban\n"
                 "`.kick @user [reason]` — kick\n"
-                "`.warn @user [reason]` — warn\n"
-                "`.warnings @user` — view warnings\n"
                 "`.unban <id>` — unban\n"
-                "`.mute @user [min]` — timeout\n"
-                "`.unmute @user` — remove timeout\n"
-                "`.softban @user` — ban+unban (clears msgs)"
-            ), False),
-        ],
-    },
-    "📋 Info & Utility": {
-        "emoji": "📋",
-        "color": 0x3498db,
-        "description": "General info and utility commands.",
-        "fields": [
-            ("<:user:1569433647906295818> User Info", (
-                "`.userinfo [@user]` — member info\n"
-                "`.serverinfo` — server info\n"
-                "`.modlogs @user` — mod history\n"
-                "`.warnings @user` — warning list"
-            ), False),
-            ("🛠️ Tools", (
-                "`.latency` / `.botping` — bot ping\n"
-                "`.announce #ch <msg>` — send announcement\n"
-                "`.poll <question>` — yes/no poll\n"
-                "`.report @user <reason>` — report to mods\n"
-                "`.dmannounce <text>` — DM all members\n"
-                "`.dmdelete <id>` — delete a DM announcement\n"
-                "`.afk [reason]` — set yourself as AFK\n"
-                "`.calc <expression>` / `/calc` — evaluate a math expression *(DM-enabled)*"
-            ), False),
-        ],
-    },
-    "🔒 Channel Tools": {
-        "emoji": "🔒",
-        "color": 0xf39c12,
-        "description": "Channel and role management commands.",
-        "fields": [
-            ("🔒 Lock / Visibility", (
-                "`.lock [#ch]` — lock channel\n"
-                "`.unlock [#ch]` — unlock channel\n"
-                "`.lockdown` — lock ALL channels\n"
-                "`.hide [#ch]` — hide channel\n"
-                "`.unhide [#ch]` — show channel\n"
-                "`.nuke` — clone & wipe channel"
-            ), False),
-            ("🧹 Messages", (
-                "`.clear [n]` — delete n messages\n"
-                "`.purge @user [n]` — delete user's messages\n"
-                "`.purgebot` — delete bot messages\n"
-                "`.slowmode [s]` — set slowmode (0 = off)"
-            ), False),
-            ("🏗️ Create / Delete", (
-                "`.channelcreate <name> [cat_id]` — create channel\n"
-                "`.deletechannel [#ch]` — delete channel\n"
-                "`.rolecreate <name> [colour]` — create role\n"
-                "`.role add @user <RoleName>` — give role\n"
-                "`.role remove @user <RoleName>` — remove role"
-            ), False),
-            ("<:bot_pin:1569418594507296881> Sticky / Status", (
-                "`.stickymessage #ch <msg>` — set sticky\n"
-                "`.stickyremove #ch` — remove sticky\n"
-                "`.setstatus <type> <msg>` — bot status"
-            ), False),
-        ],
-    },
-    "📅 Scheduled Messages": {
-        "emoji": "📅",
-        "color": 0x9b59b6,
-        "description": "Recurring messages that re-send on a timer, deleting the previous copy first.",
-        "fields": [
-            ("📅 Manage", (
-                "`.setscheuledmessage <time> <message>` — schedule a recurring message in this channel\n"
-                "`.removeschedulemessage <name/id>` — remove a scheduled message (list if no name given)\n"
-                "*Time formats:* `10s` `10m` `2h` `1d`"
-            ), False),
-        ],
-    },
-    "🤖 Auto Tools": {
-        "emoji": "🤖",
-        "color": 0x1abc9c,
-        "description": "Autoresponder, autopurge, word filter and anti-invite.",
-        "fields": [
-            ("🤖 Autoresponder", (
-                "`.autoresponder <trigger> <msg>` — set response\n"
-                "`.autoresponder_remove <trigger>` — remove\n"
-                "`.autoresponder_list` — list all"
-            ), False),
-            ("🗑️ Autopurge", (
-                "`.autopurge #ch <timer>` — auto-delete on schedule\n"
-                "`.autopurge_remove #ch` — stop autopurge\n"
-                "`.autopurge_list` — list schedules\n"
-                "*Timer format: `10m` `2h` `1d`*"
-            ), False),
-            ("🚫 Filter / Anti-Invite", (
-                "`.filter add <word>` — block a word\n"
-                "`.filter remove <word>` — unblock\n"
-                "`.filter list` — show filtered words\n"
-                "`.antiinvite enable/disable` — block invite links"
-            ), False),
-            ("🟢 Auto Status Role", (
-                "`.autostatusrole set <status text> <role>` — configure\n"
-                "`.autostatusrole remove` — disable\n"
-                "`.autostatusrole status` — view current config\n"
-                "`.autostatusrole check [user]` — manually check a member\n"
-                "*Grants a role when a member's custom status contains the configured text.*"
+                "`.mute @user [min]` / `.unmute @user` — timeout\n"
+                "`.clear [n]` — delete n messages"
             ), False),
         ],
     },
     "🎫 Ticket System": {
-        "emoji": "<:tix:1569433640570720268>",
-        "color": 0x2ecc71,
-        "description": "Ticket and deal management. Most commands only work inside ticket channels.",
+        "emoji": "🎫", "color": 0x3498db,
+        "description": "Open and manage support / deal tickets.",
         "fields": [
-            ("<:cart:1569418599381340360> Panel & Payment *(Dealer)*", (
-                "`.panel` / `/panel` — post ticket open panel (slash version now shows a dropdown to pick between all 5 panels)\n"
-                "`.supppanel` — post support-only panel\n"
-                "`.verify` — post server verification panel\n"
-                "`.ltc <address>` — set your LTC address\n"
-                "`.upi <id> <img_url>` — set UPI + QR"
+            ("Panels", (
+                "`.panel` / `/panel` — post ticket panel\n"
+                "`.customerpanel` — customer verification panel"
             ), False),
-            ("📝 Vouch *(Dealer)*", (
-                "`.vouch [Product] [Price] [Payment Method]` / `/vouch` — get a copyable vouch card for the buyer *(DM-enabled)*\n"
-                "`.setvouchuser <userid>` — credit a different (alt) user ID in your vouch cards instead of your own\n"
-                "`.setvouchuser reset` — clear the override"
-            ), False),
-            ("🤝 Deal *(Dealer)*", (
-                "`.deal [Product] [Amount]` — create deal\n"
-                "`.deal done` — mark delivery done\n"
-                "`.proofsend @user <amount> <item>` — post proof (attach image)"
-            ), False),
-            ("<:tix:1569433640570720268> Ticket Management *(Dealer / Manager)*", (
-                "`.close` — close ticket\n"
-                "`.reopen` — reopen ticket\n"
-                "`.delete` — permanently delete channel\n"
-                "`.rename <name>` — rename channel\n"
-                "`.add @user` — add member\n"
-                "`.remove @user` — remove member\n"
-                "`.tickettransfer / .ttransfer @dealer` — transfer to dealer\n"
-                "`.transcript` — save & DM transcript"
-            ), False),
-            ("🛡️ Dispute & Comms", (
-                "`.dispute <reason>` — raise dispute (pings Head Dealer)\n"
+            ("Inside a ticket", (
+                "`.close` • `.reopen` • `.delete` • `.rename <name>`\n"
+                "`.add @user` • `.remove @user`\n"
+                "`.tickettransfer @dealer` — transfer to dealer\n"
+                "`.transcript` — save & DM transcript\n"
+                "`.dispute <reason>` — raise dispute\n"
                 "`.call [@user]` — DM buyer to return\n"
-                "`.remind <min> <msg>` — set reminder in ticket"
+                "`/tickettools` — auto-close, rating, stats"
             ), False),
         ],
     },
     "🛒 Shop & LTC": {
-        "emoji": "<:cart:1569418599381340360>",
-        "color": 0xf1c40f,
-        "description": "Shop order system and LTC crypto tools.",
+        "emoji": "🛒", "color": 0x2ecc71,
+        "description": "Deals, orders and LTC tools.",
         "fields": [
-            ("📦 Orders", (
+            ("Orders", (
+                "`.deal [Product] [Amount]` — create deal  •  `.deal done`\n"
                 "`.ordercomplete [Product] [Amount] @user` — complete order\n"
-                "`.changeorderno <number>` — set next order number\n"
-                "`.setorderchannel #ch` — order embed channel\n"
-                "`.setfeedbackchannel #ch` — feedback log channel\n"
-                "`.orderbanner <url>` — order banner image\n"
-                "`.feedbackbanner <url>` — feedback banner image\n"
-                "`.setshopadminrole @role` — set shop admin"
+                "`.proofsend @user <amount> <item>` — post proof\n"
+                "`/vouch purchase|middleman|exchange` — vouch card *(works in DMs)*"
             ), False),
-            ("<a:LTC:1569418527817990204> LTC & Balance", (
-                "`.mybal` / `/mybal` — check your saved LTC wallet balance *(DM-enabled)*\n"
-                "`.bal <address>` / `/bal` — check the balance of ANY LTC address *(DM-enabled)*\n"
-                "`.setltc <address>` / `.setmybal <address>` — save your default LTC wallet\n"
-                "`.tx <txid>` — record TX + DM wallet owner *(admin)*\n"
-                "`.checktx <txid>` — check TX status\n"
-                "`.addbal @user <amount>` — add balance *(admin)*"
+            ("LTC", (
+                "`.ltc <address>` — set your LTC address\n"
+                "`.addy [coin] [network]` / `/addy` — wallet card with QR\n"
+                "`.setaddy <coin> <address> [network]` / `/setaddy` — save a wallet\n"
+                "`.upi <id> <img_url>` — set UPI + QR\n"
+                "`.setupi <1-3> <upi_id>` / `/setupi` — save a UPI slot\n"
+                "`.upiqr [slot] [amount]` / `/upiqr` — styled UPI QR\n"
+                "`.bal <address>` / `/bal` — check any LTC balance *(works in DMs)*\n"
+                "`.checktx <txid>` — check TX status"
             ), False),
-        ],
-    },
-    "🎮 Fun & Shop Tools": {
-        "emoji": "🎮",
-        "color": 0x9b59b6,
-        "description": "Price list, order tracking and fun commands.",
-        "fields": [
-            ("🛍️ Price List", (
-                "`.shop` — live price list with stock\n"
-                "`.addproduct name | price | [stock] | [desc]` *(staff)*\n"
-                "`.removeproduct <name>` *(staff)*\n"
-                "`.setstock name | amount` *(staff)*\n"
-                "`.productcard <name>` *(staff)* — post a card with a Buy Now button"
+            ("Shop", (
+                "`.shop` / `/shop` — live price list\n"
+                "`.addproduct` • `.removeproduct` • `.setstock` *(staff)*\n"
+                "`/restock` • `/sale` *(staff)* — restock & flash sale cards\n"
+                "`.leaderboard` — top buyers & dealers"
             ), False),
-            ("📦 Order Tracking", (
-                "`.neworder @buyer product | price | [payment]` *(staff)*\n"
-                "`.orderstatus <no> <processing|paid|delivered|refunded|cancelled>` *(staff)*\n"
-                "`.track <no>` — track an order\n"
-                "`.myorders` — your recent orders"
-            ), False),
-            ("📣 Announcements", (
-                "`/restock` or `.restock product | stock | note` *(staff)* — restock card, pings Notify Me subscribers\n"
-                "`/sale` or `.sale product | old | new | hours | note` *(staff)* — flash sale with live countdown\n"
-                "Mention a role in the prefix version to ping it. Cards have Buy Now / Notify Me / Check Stock buttons."
-            ), False),
-            ("🎲 Fun (also `/fun`)", (
-                "`.coinflip` · `.dice [sides]` · `.8ball <question>`\n"
-                "`.rps` · `.slots` · `.choose a | b | c`"
-            ), False),
-            ("✨ Info", "`.about` — shop info card\n`.leaderboard [buyers|dealers]` — top buyers & top dealers", False),
         ],
     },
     "🏪 Store Tools (/store)": {
-        "emoji": "🏪",
-        "color": 0x5865F2,
-        "description": "One slash command for the whole shop: /store …",
+        "emoji": "🏪", "color": 0xf1c40f,
+        "description": "Staff tools for running the store.",
         "fields": [
-            ("🛍️ Products", (
-                "`/store product add` — add **or edit** a product: price, stock, description, big image **and thumbnail**, all in one\n"
-                "`/store product remove|list|card` · `/store board` — live stock board\n"
-                "`/shop` — the price list for everyone, **works in DMs with the bot** · also `/store product list` or `.shop`"
-            ), False),
-            ("📦 Orders", (
-                "`/store order new|status|track`\n"
-                "Staff create and update orders (buyers get DMs). Buyers use `track` — with a number for one order, empty for all theirs."
-            ), False),
-            ("🎟️ Coupons & loyalty", (
-                "`/store coupon create|delete|list|check` — `check` is for everyone; staff add `redeem:True`\n"
-                "`/store loyalty set|remove|list` — auto Bronze/Silver/Gold roles (`list sync:True` updates now)"
-            ), False),
-            ("📊 Customers & sales", (
-                "`/store profile` — orders, tier and **warranty** · `/store stats` · `/store leaderboard`\n"
-                "`/store cashback` — wallet: buyers earn cents per order and redeem a coupon (`/store settings cashback:True`)\n"
-            ), False),
-            ("📅 Schedule & referrals", (
-                "`/store schedule sale|restock|list` — post later (`2h`, `3d`, `2026-12-01 18:00` UTC); `list cancel:#` cancels\n"
-                "`/store referral code|redeem` — friends get a discount, referrers earn a coupon"
-            ), False),
-            ("📒 Customer book", "`/store customer add` — save who bought what, when, and a warranty (`30d`, `2m`, `lifetime`…)\n"
-                "`/store customer find` — search by name, product or @user · `expiring` — warranties ending soon", False),
-            ("🟢 Shop & backups", (
-                "`/store status open|closed` · `/store settings` · `/store about` · `/store feedback` (preview feedback cards)\n"
-                "`/store export` — CSV zip backup · weekly auto-backup via `/store settings`\n"
-                "`/sale` and `/restock` — **preview first**, then post; add a banner per post\n"
-                "`/store banner` — set banners for all cards, restocks, sales, shop list or welcome"
+            ("Commands", (
+                "`/store product` add • remove • card\n"
+                "`/store order` new • status • track\n"
+                "`/store coupon` create • delete • list • check\n"
+                "`/store loyalty` • `/store cashback` • `/store referral`\n"
+                "`/store customer` add • find — warranties\n"
+                "`/store profile` • `/store stats`\n"
+                "`/store status` open • closed  |  `/store export`"
             ), False),
         ],
     },
-    "🛡️ Server Tools (/server)": {
-        "emoji": "🛡️",
-        "color": 0x2ecc71,
-        "description": "Logs, auto-mod, role menus and the suggestion box.",
+    "🖥️ Server Tools (/server)": {
+        "emoji": "🖥️", "color": 0x9b59b6,
+        "description": "Logs, automod, auto-replies and more.",
         "fields": [
-            ("📜 Logs", "`/server logs set|toggle|status` — joins, leaves, edits, deletes, role changes", False),
-            ("🚨 Auto-mod", (
-                "`/server automod set|status` — anti-spam, mass-mention block and raid alert. "
-                "All OFF until you enable them; staff are never affected."
+            ("Commands", (
+                "`/server logs` • `/server automod` • `/server alerts`\n"
+                "`/server rolemenu create` — role buttons\n"
+                "`/server blacklist` add • remove • check\n"
+                "`/server suggestions` — suggestion system\n"
+                "`.autoresponder <trigger> <msg>` — auto-reply\n"
+                "`.autopurge #ch <timer>` — auto-delete\n"
+                "`.stickymessage #ch <msg>` — sticky"
             ), False),
-            ("🎭 Role menus", "`/server rolemenu create` — buttons that give or remove roles (safe roles only)", False),
-            ("🚨 Alerts & invites", (
-                "`/server alerts set|test` — bot errors posted to a staff channel\n"
-                "`/server invites top` — top inviters, or pick a member to see who invited them"
-            ), False),
-            ("🚫 Blacklist", "`/server blacklist add|remove|check` — staff are alerted if a listed user joins", False),
-            ("💡 Suggestions (easy for everyone)", (
-                "Members tap the **💡 Make a suggestion** button, type `/suggest`, or use `.suggest <idea>` — then everyone votes.\n"
-                "Staff: `/server suggestions channel` (where ideas go) · `panel` (post the button) · `decide` (approve/deny + reply)"
-            ), False),
-        ],
-    },
-    "🎫 Ticket Tools (/tickettools)": {
-        "emoji": "🎫",
-        "color": 0xe67e22,
-        "description": "Auto transcript, auto-close and ratings for tickets.",
-        "fields": [
-            ("📄 Auto transcript", (
-                "Whenever a ticket is deleted — `.delete`, `/delete`, auto-close or any other way — the bot saves the HTML "
-                "transcript to the log channel and DMs it to the buyer."
-            ), False),
-            ("⏰ Auto-close", "`/tickettools autoclose set|status` — warns quiet tickets, then closes them with a transcript", False),
-            ("⭐ Ratings & stats", "`/tickettools rating` — buyers rate support after a ticket · `/tickettools stats` · `/tickettools staff` — staff leaderboard (tickets + rating)", False),
         ],
     },
     "🎉 Giveaways": {
-        "emoji": "🎉",
-        "color": 0x00c8dc,
-        "description": "Start, end, and re-roll giveaways.",
+        "emoji": "🎉", "color": 0xe91e63,
+        "description": "Time formats: `10s` `10m` `2h` `1d`",
         "fields": [
-            ("🎉 Manage *(Mod)*", (
-                "`.gstart <time> <winners> <prize>` — start a giveaway\n"
-                "`.gend <message_id>` — end a giveaway immediately\n"
-                "`.greroll <message_id>` — re-roll winner(s)\n"
-                "*Time formats:* `10s` `10m` `2h` `1d`"
-            ), False),
-        ],
-    },
-    "😀 Emoji Tools": {
-        "emoji": "😀",
-        "color": 0xf39c12,
-        "description": "Manage custom server emojis — requires Mod Role.",
-        "fields": [
-            ("😀 Emoji Commands", (
-                "`.addemoji <emoji1> [emoji2...]` — add emoji(s) from other servers\n"
-                "`.removeemoji <emoji>` — remove an emoji by name or mention\n"
-                "`.renameemoji <emoji> <new_name>` — rename an existing emoji\n"
-                "`.listemoji` — list all custom emojis in the server\n"
-                "`.ctest` — post every custom emoji (visual sanity check)"
+            ("Commands", (
+                "`.gstart <time> <winners> <prize>` — start\n"
+                "`.gend <message_id>` — end now\n"
+                "`.greroll <message_id>` — re-roll winners"
             ), False),
         ],
     },
     "📜 TOS Manager": {
-        "emoji": "<a:rules:1569433616071532589>",
-        "color": 0x9b59b6,
-        "description": "Manage the server Terms of Service panel.",
+        "emoji": "📜", "color": 0x1abc9c,
+        "description": "Manage your Terms of Service panel.",
         "fields": [
-            ("<a:rules:1569433616071532589> TOS Panel *(Mod)*", (
-                "`.tos` — post the interactive TOS panel"
-            ), False),
-            ("✏️ Manage Sections *(Admin)*", (
-                "`.tosadd [Subject] [Text]` — add a TOS section\n"
-                "`.tosremove [Subject]` — remove a TOS section\n"
-                "`.tosedit [Subject] [New Text]` — edit a TOS section\n"
-                "`.tosreorder [Sub1] [Sub2] ...` — reorder sections\n"
-                "`.tosemoji [Subject] [emoji]` — set section emoji"
-            ), False),
-            ("🔍 View", (
-                "`.toslist` — list all TOS sections\n"
-                "`.tosview [Subject]` — view full content of a section\n"
-                "`.tosorder` — show current order pre-formatted for `.tosreorder`"
-            ), False),
-        ],
-    },
-    "🧾 Customer Verification": {
-        "emoji": "🧾",
-        "color": 0x1abc9c,
-        "description": "Invoice/order verification panel for customers claiming a purchase.",
-        "fields": [
-            ("🧾 Panel *(Mod / Shop Admin)*", (
-                "`.customerpanel` — post the Customer Verification panel\n"
-                "`/panel` — also lets an admin post this (and the other 4 panels) from one dropdown"
-            ), False),
-            ("⚙️ Setup *(Admin, slash only)*", (
-                "`/customerconfig` — set customer role, verification channel, seller roles, and optional log channel"
+            ("Commands", (
+                "`.tos` — post the TOS panel\n"
+                "`.tosadd [Subject] [Text]` • `.tosedit` • `.tosremove`\n"
+                "`.toslist` — list sections"
             ), False),
         ],
     },
     "⚙️ Config & Admin": {
-        "emoji": "⚙️",
-        "color": 0x95a5a6,
-        "description": "Server configuration — Admin only.",
+        "emoji": "⚙️", "color": 0x95a5a6,
+        "description": "Admin setup commands.",
         "fields": [
-            ("🔧 Mod Bot Config", (
+            ("Setup", (
                 "`.setlogchannel #ch` — log channel\n"
                 "`.setmodrole @role` — mod role\n"
-                "`.setwelcome #ch` / `/setwelcome` — welcome card (custom text, DM guide, preview)\n"
-                "`.setautorole @role` — auto-role on join\n"
-                "`.setprefix <prefix>` — change prefix\n"
-                "`.emojimap <name> <emoji_id>` — save an emoji from any server for `:name:` in announce\n"
-                "`.setstatus <type> <msg>` — bot status"
-            ), False),
-            ("<:cart:1569418599381340360> Shop Config", (
-                "`.setshopadminrole @role`\n"
-                "`.setorderchannel #ch`\n"
-                "`.setfeedbackchannel #ch`\n"
-                "`.orderbanner <url>`\n"
-                "`.feedbackbanner <url>`"
+                "`.setshopadminrole @role` — shop admin\n"
+                "`.setorderchannel #ch` • `.setfeedbackchannel #ch`\n"
+                "`.orderbanner <url>` — order banner\n"
+                "`.setwelcome #ch` — welcome card\n"
+                "`.setautorole @role` • `.setprefix <prefix>`"
             ), False),
         ],
     },
 }
 
 
+_HELP_REMOVED = {'role', 'lock','unlock','slowmode','purge','feedbackbanner', 'warn','modlogs', 'addbal','addemoji','listemoji','mybal','myorders','neworder','orderstatus','removeemoji','renameemoji','serverinfo','setltc','setmybal','track','tx','userinfo','verify','warnings', 'remind', 'purgebot', 'channelcreate', 'nuke', 'coinflip', 'role_remove', 'afk', '8ball', 'calc', 'rolecreate', 'tosview', 'poll', 'role_add', 'dmdelete', 'botping', 'dice', 'lockdown', 'filter_add', 'hide', 'deletechannel', 'dmannounce', 'report', 'filter_remove', 'setstatus', 'slots', 'softban', 'ctest', 'latency', 'rps', 'unhide', 'choose'}
+_HELP_LINE_RE = _re.compile(r"^`[./!]([a-z0-9_]+)")
+
+def _prune_help():
+    """Hide help lines for commands that no longer exist, and drop empty fields / categories."""
+    for key in list(HELP_CATEGORIES):
+        cat = HELP_CATEGORIES[key]
+        fields = []
+        for name, value, inline in cat.get("fields", []):
+            kept = []
+            for ln in str(value).split("\n"):
+                m = _HELP_LINE_RE.match(ln.strip())
+                if m and m.group(1) in _HELP_REMOVED:
+                    continue
+                kept.append(ln)
+            if any(x.strip() for x in kept):
+                fields.append((name, "\n".join(kept), inline))
+        cat["fields"] = fields
+        if key != "🏠 Overview" and not fields:
+            del HELP_CATEGORIES[key]
+
+_prune_help()
+
+# One unique icon per category (from the new blue pack) so no two rows look the same.
+_HELP_ICONS = {
+    "🏠 Overview": "emoji_31",
+    "🛡️ Moderation": "emoji_20",
+    "🎫 Ticket System": "emoji_15",
+    "🛒 Shop & LTC": "emoji_7",
+    "🏪 Store Tools (/store)": "emoji_3",
+    "🖥️ Server Tools (/server)": "emoji_13",
+    "🎉 Giveaways": "emoji_11b",
+    "📜 TOS Manager": "emoji_18",
+    "⚙️ Config & Admin": "emoji_10",
+}
+
+def _help_icon(key: str) -> str:
+    return EMOJI_IDS.get(_HELP_ICONS.get(key, ""), "")
+
+def _fix_overview():
+    ov = HELP_CATEGORIES.get("🏠 Overview")
+    if not ov:
+        return
+    cats = "\n".join(f"{_help_icon(k)} {k.split(' ', 1)[-1]}".strip()
+                     for k in HELP_CATEGORIES if k != "🏠 Overview")
+    new_fields = []
+    for name, value, inline in ov["fields"]:
+        low = name.lower()
+        if "categories" in low:
+            name, value = f"{EMOJI_IDS['emoji_5']} Categories Available", cats
+        elif "dms" in low:
+            name = f"{EMOJI_IDS['emoji_28']} Works in DMs"
+        elif "grouped" in low:
+            name = f"{EMOJI_IDS['emoji_26']} Grouped Slash Commands"
+        new_fields.append((name, value, inline))
+    ov["fields"] = new_fields
+
+_fix_overview()
+
+
 def _build_help_embed(category_name: str) -> discord.Embed:
     cat = HELP_CATEGORIES[category_name]
     e = discord.Embed(
-        title=f"<a:blue_fire:1569418551742308503> {category_name.split(' ', 1)[-1]} Commands",
+        title=f"{_help_icon(category_name) or EMOJI_IDS['emoji_10']} {category_name.split(' ', 1)[-1]} Commands",
         description=cat["description"],
         color=cat["color"],
         timestamp=datetime.datetime.now(datetime.timezone.utc),
@@ -4653,7 +5535,7 @@ def _build_help_embed(category_name: str) -> discord.Embed:
 class HelpDropdown(discord.ui.Select):
     def __init__(self):
         options = [
-            discord.SelectOption(label=name, emoji=data["emoji"], description=f"View {name} commands")
+            discord.SelectOption(label=name.split(" ", 1)[-1], value=name, emoji=(discord.PartialEmoji.from_str(_help_icon(name)) if _help_icon(name) else name.split(" ", 1)[0]), description=f"View {name.split(' ', 1)[-1]} commands")
             for name, data in HELP_CATEGORIES.items()
         ]
         super().__init__(
@@ -4741,38 +5623,11 @@ async def slash_unmute(inter: discord.Interaction, member: discord.Member):
         return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
     await _unmute(inter, member)
 
-@bot.tree.command(name="warn", description="Warn a member (mod bot — no rate limit)")
-@app_commands.describe(member="The member to warn", reason="Reason for the warning")
-async def slash_modwarn(inter: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _warn(inter, member, reason)
 
-@bot.tree.command(name="softban", description="Ban then unban to clear messages")
-@app_commands.describe(member="The member to softban", reason="Reason")
-async def slash_softban(inter: discord.Interaction, member: discord.Member, reason: str = "Softban"):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _softban(inter, member, reason)
 
-@bot.tree.command(name="warnings", description="View mod-bot warnings for a member")
-@app_commands.describe(member="The member to check")
-async def slash_modwarnings(inter: discord.Interaction, member: discord.Member):
-    await _warnings(inter, member)
 
-@bot.tree.command(name="modlogs", description="View moderation history for a member")
-@app_commands.describe(member="The member to check")
-async def slash_modlogs(inter: discord.Interaction, member: discord.Member):
-    await _modlogs(inter, member)
 
-@bot.tree.command(name="userinfo", description="View info about a member")
-@app_commands.describe(member="The member to look up (leave blank for yourself)")
-async def slash_userinfo(inter: discord.Interaction, member: discord.Member = None):
-    await _userinfo(inter, member or inter.user)
 
-@bot.tree.command(name="serverinfo", description="View server information")
-async def slash_serverinfo(inter: discord.Interaction):
-    await _serverinfo(inter)
 
 @bot.tree.command(name="clear", description="Delete messages in bulk")
 @app_commands.describe(amount="Number of messages to delete")
@@ -4781,131 +5636,11 @@ async def slash_clear(inter: discord.Interaction, amount: int = 10):
         return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
     await _clear(inter, amount)
 
-@bot.tree.command(name="purge", description="Delete messages from a specific user")
-@app_commands.describe(member="The member whose messages to delete", amount="Max messages to scan")
-async def slash_purge(inter: discord.Interaction, member: discord.Member, amount: int = 20):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await inter.response.defer(ephemeral=True)
-    deleted = await inter.channel.purge(limit=200, check=lambda m: m.author == member)
-    await inter.followup.send(f"🧹 Deleted {len(deleted)} messages from {member.mention}.", ephemeral=True)
 
-@bot.tree.command(name="purgebot", description="Delete bot messages")
-async def slash_purgebot(inter: discord.Interaction):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await inter.response.defer(ephemeral=True)
-    deleted = await inter.channel.purge(limit=200, check=lambda m: m.author.bot)
-    await inter.followup.send(f"🧹 Deleted {len(deleted)} bot messages.", ephemeral=True)
 
-@bot.tree.command(name="slowmode", description="Set channel slowmode")
-@app_commands.describe(seconds="Slowmode delay in seconds (0 to disable)")
-async def slash_slowmode(inter: discord.Interaction, seconds: int = 0):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _slowmode(inter, seconds)
 
-@bot.tree.command(name="lock", description="Lock a channel")
-@app_commands.describe(channel="Channel to lock (defaults to current)")
-async def slash_lock(inter: discord.Interaction, channel: discord.TextChannel = None):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _lock(inter, channel)
 
-@bot.tree.command(name="unlock", description="Unlock a channel")
-@app_commands.describe(channel="Channel to unlock (defaults to current)")
-async def slash_unlock(inter: discord.Interaction, channel: discord.TextChannel = None):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _unlock(inter, channel)
 
-@bot.tree.command(name="lockdown", description="Lock ALL channels in the server")
-async def slash_lockdown(inter: discord.Interaction):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await inter.response.defer()
-    for ch in inter.guild.text_channels:
-        try:
-            ow = ch.overwrites_for(inter.guild.default_role)
-            ow.send_messages = False
-            await ch.set_permissions(inter.guild.default_role, overwrite=ow)
-        except Exception:
-            pass
-    await inter.followup.send("🔒 **Server lockdown activated.**")
-
-@bot.tree.command(name="hide", description="Hide a channel from regular users")
-@app_commands.describe(channel="Channel to hide (defaults to current)")
-async def slash_hide(inter: discord.Interaction, channel: discord.TextChannel = None):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _hide(inter, channel)
-
-@bot.tree.command(name="unhide", description="Make a channel visible again")
-@app_commands.describe(channel="Channel to unhide (defaults to current)")
-async def slash_unhide(inter: discord.Interaction, channel: discord.TextChannel = None):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _unhide(inter, channel)
-
-@bot.tree.command(name="nuke", description="Clone and delete this channel (wipes all messages)")
-async def slash_nuke(inter: discord.Interaction):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await inter.response.defer()
-    ch = inter.channel
-    new_ch = await ch.clone(reason=f"Nuked by {inter.user}")
-    await ch.delete()
-    await new_ch.send("💥 Channel has been nuked!")
-
-@bot.tree.command(name="channelcreate", description="Create a text channel")
-@app_commands.describe(name="Channel name", category_id="Category ID (optional)")
-async def slash_channelcreate(inter: discord.Interaction, name: str, category_id: str = None):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    cat_id = None
-    if category_id:
-        try:
-            cat_id = int(category_id)
-        except ValueError:
-            return await inter.response.send_message("❌ Category ID must be a number.", ephemeral=True)
-    await _channelcreate(inter, name, cat_id)
-
-@bot.tree.command(name="deletechannel", description="Delete a channel")
-@app_commands.describe(channel="Channel to delete (defaults to current)")
-async def slash_deletechannel(inter: discord.Interaction, channel: discord.TextChannel = None):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _deletechannel(inter, channel)
-
-@bot.tree.command(name="rolecreate", description="Create a role with optional colour")
-@app_commands.describe(name="Role name", colour="Hex colour (#ff0000) or name (red, blue, gold...)")
-async def slash_rolecreate(inter: discord.Interaction, name: str, colour: str = None):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _rolecreate(inter, name, colour)
-
-@bot.tree.command(name="filter_add", description="Add a word to the filter list")
-@app_commands.describe(word="Word to filter")
-async def slash_filter_add(inter: discord.Interaction, word: str):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    config_col.update_one({"guild_id": inter.guild_id}, {"$addToSet": {"filtered_words": word.lower()}}, upsert=True)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Added `{word.lower()}` to word filter.")
-
-@bot.tree.command(name="filter_remove", description="Remove a word from the filter list")
-@app_commands.describe(word="Word to remove")
-async def slash_filter_remove(inter: discord.Interaction, word: str):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    config_col.update_one({"guild_id": inter.guild_id}, {"$pull": {"filtered_words": word.lower()}})
-    await inter.response.send_message(f"<:tick:1569433635717644318> Removed `{word.lower()}` from word filter.")
-
-@bot.tree.command(name="filter_list", description="List all filtered words")
-async def slash_filter_list(inter: discord.Interaction):
-    cfg = get_config(inter.guild_id)
-    words = cfg.get("filtered_words", [])
-    msg = f"🚫 Filtered words: `{'`, `'.join(words)}`" if words else "No filtered words set."
-    await inter.response.send_message(msg, ephemeral=True)
 
 @bot.tree.command(name="antiinvite", description="Toggle anti-invite link filter")
 @app_commands.describe(state="Enable or disable")
@@ -4915,50 +5650,35 @@ async def slash_antiinvite(inter: discord.Interaction, state: str = "enable"):
         return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
     enabled = state == "enable"
     set_config(inter.guild_id, "antiinvite", enabled)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Anti-invite {'**enabled**' if enabled else '**disabled**'}.")
+    await inter.response.send_message(f"✅ Anti-invite {'**enabled**' if enabled else '**disabled**'}.")
 
-@bot.tree.command(name="role_add", description="Give a role to a member")
-@app_commands.describe(member="The member", role="The role to give")
-async def slash_role_add(inter: discord.Interaction, member: discord.Member, role: discord.Role):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _role_add(inter, member, role)
 
-@bot.tree.command(name="role_remove", description="Remove a role from a member")
-@app_commands.describe(member="The member", role="The role to remove")
-async def slash_role_remove(inter: discord.Interaction, member: discord.Member, role: discord.Role):
-    if not mod_only(inter):
-        return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
-    await _role_remove(inter, member, role)
 
-@bot.tree.command(name="setlogchannel", description="Set the mod log channel (Admin only)")
+@setup_group.command(name="logchannel", description="Set the mod log channel (Admin only)")
 @app_commands.describe(channel="The channel to send logs to")
 async def slash_setlogchannel(inter: discord.Interaction, channel: discord.TextChannel):
     if not admin_only(inter):
         return await inter.response.send_message("❌ Admins only.", ephemeral=True)
     set_config(inter.guild_id, "log_channel", channel.id)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Log channel → {channel.mention}")
+    await inter.response.send_message(f"✅ Log channel → {channel.mention}")
 
-@bot.tree.command(name="setmodrole", description="Set the moderator role (Admin only)")
+@setup_group.command(name="modrole", description="Set the moderator role (Admin only)")
 @app_commands.describe(role="The mod role")
 async def slash_setmodrole(inter: discord.Interaction, role: discord.Role):
     if not admin_only(inter):
         return await inter.response.send_message("❌ Admins only.", ephemeral=True)
     set_config(inter.guild_id, "mod_role", role.id)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Mod role → {role.mention}")
+    await inter.response.send_message(f"✅ Mod role → {role.mention}")
 
 
-@bot.tree.command(name="setautorole", description="Set the auto-role for new members (Admin only)")
+@setup_group.command(name="autorole", description="Set the auto-role for new members (Admin only)")
 @app_commands.describe(role="The role to auto-assign")
 async def slash_setautorole(inter: discord.Interaction, role: discord.Role):
     if not admin_only(inter):
         return await inter.response.send_message("❌ Admins only.", ephemeral=True)
     set_config(inter.guild_id, "autorole", role.id)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Auto-role → {role.mention}")
+    await inter.response.send_message(f"✅ Auto-role → {role.mention}")
 
-@bot.tree.command(name="latency", description="Check bot latency")
-async def slash_ping(inter: discord.Interaction):
-    await inter.response.send_message(f"🏓 Pong! `{round(bot.latency * 1000)}ms`")
 
 @bot.tree.command(name="announce", description="Send an announcement to a channel")
 @app_commands.describe(channel="Target channel", message="The message to send")
@@ -4967,24 +5687,16 @@ async def slash_announce(inter: discord.Interaction, channel: discord.TextChanne
         return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
     await _announce(inter, channel, message)
 
-@bot.tree.command(name="poll", description="Create a yes/no poll")
-@app_commands.describe(question="The poll question")
-async def slash_poll(inter: discord.Interaction, question: str):
-    await _poll(inter, question)
 
-@bot.tree.command(name="report", description="Report a user to the moderators")
-@app_commands.describe(member="The member to report", reason="Reason for report")
-async def slash_report(inter: discord.Interaction, member: discord.Member, reason: str):
-    await _report(inter, member, reason)
 
-@bot.tree.command(name="autoresponder", description="Set an autoresponder trigger and reply")
+@autoresponder_group.command(name="add", description="Set an autoresponder trigger and reply")
 @app_commands.describe(trigger="The trigger word/phrase", message="The response message")
 async def slash_autoresponder(inter: discord.Interaction, trigger: str, message: str):
     if not mod_only(inter):
         return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
     await _autoresponder(inter, trigger, message)
 
-@bot.tree.command(name="autoresponder_remove", description="Remove an autoresponder by trigger")
+@autoresponder_group.command(name="remove", description="Remove an autoresponder by trigger")
 @app_commands.describe(trigger="The trigger to remove")
 async def slash_autoresponder_remove(inter: discord.Interaction, trigger: str):
     if not mod_only(inter):
@@ -4995,14 +5707,14 @@ async def slash_autoresponder_remove(inter: discord.Interaction, trigger: str):
 async def slash_autoresponder_list(inter: discord.Interaction):
     await _autoresponder_list(inter)
 
-@bot.tree.command(name="autopurge", description="Auto-delete all messages in a channel on a repeating schedule")
+@autopurge_group.command(name="add", description="Auto-delete all messages in a channel on a repeating schedule")
 @app_commands.describe(channel="The channel to autopurge", timer="Interval, e.g. 10m, 2h, 1d")
 async def slash_autopurge(inter: discord.Interaction, channel: discord.TextChannel, timer: str):
     if not mod_only(inter):
         return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
     await _autopurge(inter, channel, timer)
 
-@bot.tree.command(name="autopurge_remove", description="Stop autopurge for a channel")
+@autopurge_group.command(name="remove", description="Stop autopurge for a channel")
 @app_commands.describe(channel="The channel to stop autopurging")
 async def slash_autopurge_remove(inter: discord.Interaction, channel: discord.TextChannel):
     if not mod_only(inter):
@@ -5013,46 +5725,19 @@ async def slash_autopurge_remove(inter: discord.Interaction, channel: discord.Te
 async def slash_autopurge_list(inter: discord.Interaction):
     await _autopurge_list(inter)
 
-@bot.tree.command(name="stickymessage", description="Set a sticky message in a channel")
+@sticky_group.command(name="set", description="Set a sticky message in a channel")
 @app_commands.describe(channel="Target channel", message="The sticky message text")
 async def slash_stickymessage(inter: discord.Interaction, channel: discord.TextChannel, message: str):
     if not mod_only(inter):
         return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
     await _stickymessage(inter, channel, message)
 
-@bot.tree.command(name="stickyremove", description="Remove the sticky message from a channel")
+@sticky_group.command(name="remove", description="Remove the sticky message from a channel")
 @app_commands.describe(channel="The channel to remove sticky from")
 async def slash_stickyremove(inter: discord.Interaction, channel: discord.TextChannel):
     if not mod_only(inter):
         return await inter.response.send_message("❌ You don't have permission.", ephemeral=True)
     await _stickyremove(inter, channel)
-
-@bot.tree.command(name="setstatus", description="Set the bot's status (Admin only)")
-@app_commands.describe(message="The status message")
-@app_commands.choices(status_type=[
-    app_commands.Choice(name="Playing", value="playing"),
-    app_commands.Choice(name="Watching", value="watching"),
-    app_commands.Choice(name="Listening", value="listening"),
-    app_commands.Choice(name="Competing", value="competing"),
-])
-async def slash_setstatus(inter: discord.Interaction, status_type: str, message: str):
-    if not admin_only(inter):
-        return await inter.response.send_message("❌ Admins only.", ephemeral=True)
-    await _setstatus(inter, status_type, message=message)
-
-@bot.tree.command(name="dmannounce", description="Send a DM to every member in the server (Admin only)")
-@app_commands.describe(text="The message to send to all members")
-async def slash_dmannounce(inter: discord.Interaction, text: str):
-    if not admin_only(inter):
-        return await inter.response.send_message("❌ Admins only.", ephemeral=True)
-    await _dmannounce(inter, text)
-
-@bot.tree.command(name="dmdelete", description="Delete a DM announcement by ID (Admin only)")
-@app_commands.describe(announce_id="The announcement ID shown after /dmannounce")
-async def slash_dmdelete(inter: discord.Interaction, announce_id: str):
-    if not admin_only(inter):
-        return await inter.response.send_message("❌ Admins only.", ephemeral=True)
-    await _dmdelete(inter, announce_id)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -5066,22 +5751,9 @@ class _PanelPostError(Exception):
 
 
 async def _post_main_panel(channel):
-    embed = discord.Embed(
-        description=(
-            "<a:ARROW_2:1569418515943784618> To buy something → **1st option**\n"
-            "<a:ARROW_2:1569418515943784618> Need support/help → **2nd option**\n\n"
-            "### <:rules1:1569433619053944933> Rules\n"
-            "<:dot:1569418634470883403> No selling or promotions here\n"
-            "<:dot:1569418634470883403> No random DMs for deals\n"
-            "<:dot:1569418634470883403> Making tickets for fun = **Ban**"),
-        color=discord.Color.purple())
-    embed.set_author(name=SHOP_NAME, icon_url=PANEL_LOGO_URL)
-    embed.set_thumbnail(url=PANEL_LOGO_URL)
-    embed.set_image(url=PANEL_BANNER_URL)
-    embed.set_footer(text="Opening a ticket = automatically accepting our ToS")
-    msg = await channel.send(embed=embed, view=PersistentPanelSelectView())
+    msg = await channel.send(view=PanelCard(channel.guild))
     panels_col.update_one({"message_id": msg.id},
-        {"$set": {"channel_id": channel.id, "message_id": msg.id, "panel_type": "select"}}, upsert=True)
+        {"$set": {"channel_id": channel.id, "message_id": msg.id, "panel_type": "select2"}}, upsert=True)
     return msg
 
 
@@ -5185,7 +5857,7 @@ class PanelPickerView(ui.View):
             return await interaction.followup.send(f"❌ Failed to post panel: {e}", ephemeral=True)
 
         await interaction.followup.send(
-            f"<:tick:1569433635717644318> Posted the **{PANEL_SELECT_LABELS[choice]}** in {interaction.channel.mention}.", ephemeral=True)
+            f"✅ Posted the **{PANEL_SELECT_LABELS[choice]}** in {interaction.channel.mention}.", ephemeral=True)
         for item in self.children:
             item.disabled = True
         try:
@@ -5214,19 +5886,28 @@ async def slash_ltc(inter: discord.Interaction, address: str):
     if not is_dealer(inter.user):
         return await inter.response.send_message(embed=make_embed("❌ Access Denied", "Only dealers can set an LTC address.", discord.Color.red()), ephemeral=True)
     ltc_col.update_one({"dealer_id": inter.user.id}, {"$set": {"address": address}}, upsert=True)
-    await inter.response.send_message(embed=make_embed("<:tick:1569433635717644318> LTC Address Saved", "Your LTC address has been updated.",
+    await inter.response.send_message(embed=make_embed("✅ LTC Address Saved", "Your LTC address has been updated.",
         discord.Color.green(), fields=[("Address", address, False)], footer="This address will be shown to buyers during deals."), ephemeral=True)
 
-@bot.tree.command(name="upi", description="Set your UPI ID and QR code image URL (Dealer only)")
-@app_commands.describe(upi_id="Your UPI payment ID", image_url="URL of your UPI QR code image")
-async def slash_upi(inter: discord.Interaction, upi_id: str, image_url: str):
+@bot.tree.command(name="upi", description="Set your UPI ID and QR code image (Dealer only)")
+@app_commands.describe(upi_id="Your UPI payment ID", qr="Upload your UPI QR image (recommended)",
+                       image_url="Or paste a link to your QR image")
+async def slash_upi(inter: discord.Interaction, upi_id: str, qr: discord.Attachment = None, image_url: str = None):
     if not is_dealer(inter.user):
         return await inter.response.send_message(embed=make_embed("❌ Access Denied", "Only dealers can set a UPI ID.", discord.Color.red()), ephemeral=True)
-    upi_col.update_one({"dealer_id": inter.user.id}, {"$set": {"upi_id": upi_id, "image_url": image_url}}, upsert=True)
-    await inter.response.send_message(embed=make_embed("<:tick:1569433635717644318> UPI Details Saved", "Your UPI payment details have been updated.",
-        discord.Color.green(),
-        fields=[("UPI ID", f"`{upi_id}`", False), ("QR Image URL", image_url, False)],
-        footer="Buyers will see UPI as a payment option in your deals."), ephemeral=True)
+    if qr is not None and (not qr.content_type or not qr.content_type.startswith("image/")):
+        return await inter.response.send_message(embed=make_embed("❌ Invalid File", "The QR must be an image (PNG / JPG).", discord.Color.red()), ephemeral=True)
+    if qr is None and not image_url:
+        return await inter.response.send_message(embed=make_embed("❌ No QR Image",
+            "Upload your QR image in the **qr** option (or paste an **image_url**).", discord.Color.red()), ephemeral=True)
+    await inter.response.defer(ephemeral=True)
+    stored = await _save_upi_details(inter.user.id, upi_id, att=qr, url=image_url)
+    qr_file, qr_img = _upi_qr_parts(get_dealer_upi(inter.user.id))
+    note = "" if stored else "\n⚠️ I couldn't download the image, so only the link was saved — upload the file in **qr** to be safe."
+    await inter.followup.send(embed=make_embed("✅ UPI Details Saved", "Your UPI payment details have been updated." + note,
+        discord.Color.green(), fields=[(f"{PE('inr', '')} UPI ID".strip(), f"`{upi_id}`", False)],
+        footer="Buyers will see UPI as a payment option in your deals.", image=qr_img),
+        ephemeral=True, **({"file": qr_file} if qr_file else {}))
 
 @bot.tree.command(name="deal", description="Create a deal proposal for the ticket buyer (Dealer only)")
 @app_commands.describe(product="Product", amount="Price/amount e.g. 0.005 LTC or 5$")
@@ -5247,13 +5928,13 @@ async def slash_deal(inter: discord.Interaction, product: str, amount: str):
         "channel_id": inter.channel.id, "buyer_id": buyer.id, "dealer_id": inter.user.id,
         "product": product, "amount": amount}}, upsert=True)
     preview_embed = make_embed(
-        title="<a:fusionnote:1569418670982037737> Deal Proposal",
+        title="📝 Deal Proposal",
         description=f"<@{buyer.id}>, please review the deal details below and confirm if everything is correct.",
         color=discord.Color.orange(),
-        fields=[("<:user:1569433647906295818> Buyer", f"<@{buyer.id}>", True), ("<:sellerITS:1569433623613018172> Dealer", f"<@{inter.user.id}>", True),
-                ("<:blue_box:1569418546851877015> Product", product, False), ("<:cash:1569418614069665812> Amount", amount, False)],
+        fields=[("👤 Buyer", f"<@{buyer.id}>", True), ("🏪 Dealer", f"<@{inter.user.id}>", True),
+                ("🔹 Product", product, False), ("💵 Amount", amount, False)],
         footer="Only the buyer can confirm or cancel this deal.")
-    await inter.response.send_message(embed=make_embed("<:tick:1569433635717644318> Deal proposal posted.", "", discord.Color.green()), ephemeral=True)
+    await inter.response.send_message(embed=make_embed("✅ Deal proposal posted.", "", discord.Color.green()), ephemeral=True)
     await inter.channel.send(content=f"<@{buyer.id}>", embed=preview_embed, view=DealConfirmView())
 
 @bot.tree.command(name="dealdone", description="Mark the current deal as done — delivery complete (Dealer only)")
@@ -5264,15 +5945,15 @@ async def slash_dealdone(inter: discord.Interaction):
     if not deal_doc:
         return await inter.response.send_message(embed=make_embed("❌ No Active Deal", "There is no active deal in this channel.", discord.Color.red()), ephemeral=True)
     delivery_embed = make_embed(
-        title="<:cart:1569418599381340360> Delivery Confirmation Required",
+        title="🛒 Delivery Confirmation Required",
         description=f"<@{deal_doc['buyer']}>, please confirm you received your item.",
         color=discord.Color.blurple(),
-        fields=[("<:blue_box:1569418546851877015> Product", deal_doc["product"], True), ("<:cash:1569418614069665812> Amount", deal_doc["amount"], True)],
+        fields=[("🔹 Product", deal_doc["product"], True), ("💵 Amount", deal_doc["amount"], True)],
         footer="Click 'Confirm Delivery' once you've received your product.")
-    await inter.response.send_message(embed=make_embed("<:tick:1569433635717644318> Delivery confirmation sent to buyer.", "", discord.Color.green()), ephemeral=True)
+    await inter.response.send_message(embed=make_embed("✅ Delivery confirmation sent to buyer.", "", discord.Color.green()), ephemeral=True)
     await inter.channel.send(content=f"<@{deal_doc['buyer']}>", embed=delivery_embed, view=PostDealConfirmView())
 
-@bot.tree.command(name="close", description="Close this ticket")
+@ticket_group.command(name="close", description="Close this ticket")
 async def slash_close(inter: discord.Interaction):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
         return await inter.response.send_message(embed=make_embed("❌ Not a Ticket", "This command only works in ticket channels.", discord.Color.red()), ephemeral=True)
@@ -5285,7 +5966,7 @@ async def slash_close(inter: discord.Interaction):
     await inter.response.send_message(embed=make_embed("🔒 Close Ticket?", "Are you sure you want to close this ticket? The buyer will lose access.", discord.Color.orange()),
         view=CloseConfirmView(inter.user.id))
 
-@bot.tree.command(name="reopen", description="Reopen a closed ticket")
+@ticket_group.command(name="reopen", description="Reopen a closed ticket")
 async def slash_reopen(inter: discord.Interaction):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
         return await inter.response.send_message(embed=make_embed("❌ Not a Ticket", "This command only works in ticket channels.", discord.Color.red()), ephemeral=True)
@@ -5302,9 +5983,10 @@ async def slash_reopen(inter: discord.Interaction):
     if owner:
         overwrites[owner] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
     await inter.channel.edit(overwrites=overwrites)
-    await inter.response.send_message(embed=make_embed("🔓 Ticket Reopened", "Buyer access has been restored.", discord.Color.green()))
+    stopped = _cancel_auto_delete(inter.channel.id)
+    await inter.response.send_message(embed=make_embed("🔓 Ticket Reopened", "Buyer access has been restored." + ("\nAuto-delete cancelled." if stopped else ""), discord.Color.green()))
 
-@bot.tree.command(name="rename", description="Rename this ticket channel")
+@ticket_group.command(name="rename", description="Rename this ticket channel")
 @app_commands.describe(new_name="New name for the ticket (without prefix like ticket-)")
 async def slash_rename(inter: discord.Interaction, new_name: str):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
@@ -5321,7 +6003,7 @@ async def slash_rename(inter: discord.Interaction, new_name: str):
     await inter.channel.edit(name=new_channel_name)
     await inter.response.send_message(embed=make_embed("✏️ Ticket Renamed", f"Channel renamed to `{new_channel_name}`.", discord.Color.blurple()))
 
-@bot.tree.command(name="add", description="Add a member to this ticket")
+@ticket_group.command(name="add", description="Add a member to this ticket")
 @app_commands.describe(member="The member to add to this ticket")
 async def slash_add(inter: discord.Interaction, member: discord.Member):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
@@ -5331,7 +6013,7 @@ async def slash_add(inter: discord.Interaction, member: discord.Member):
     await inter.channel.set_permissions(member, view_channel=True, send_messages=True)
     await inter.response.send_message(embed=make_embed("➕ Member Added", f"{member.mention} has been added to this ticket.", discord.Color.green()))
 
-@bot.tree.command(name="remove", description="Remove a member from this ticket")
+@ticket_group.command(name="remove", description="Remove a member from this ticket")
 @app_commands.describe(member="The member to remove from this ticket")
 async def slash_remove(inter: discord.Interaction, member: discord.Member):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
@@ -5341,7 +6023,7 @@ async def slash_remove(inter: discord.Interaction, member: discord.Member):
     await inter.channel.set_permissions(member, view_channel=False, send_messages=False)
     await inter.response.send_message(embed=make_embed("➖ Member Removed", f"{member.mention} has been removed from this ticket.", discord.Color.orange()))
 
-@bot.tree.command(name="delete", description="Permanently delete this ticket channel")
+@ticket_group.command(name="delete", description="Permanently delete this ticket channel")
 async def slash_delete(inter: discord.Interaction):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
         return await inter.response.send_message(embed=make_embed("❌ Not a Ticket", "This command only works in ticket channels.", discord.Color.red()), ephemeral=True)
@@ -5361,7 +6043,7 @@ async def slash_delete(inter: discord.Interaction):
     active_deals.pop(inter.channel.id, None)
     await inter.channel.delete()
 
-@bot.tree.command(name="dispute", description="Raise a dispute in this ticket")
+@ticket_group.command(name="dispute", description="Raise a dispute in this ticket")
 @app_commands.describe(reason="Reason for the dispute")
 async def slash_dispute(inter: discord.Interaction, reason: str = "No reason provided."):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
@@ -5373,20 +6055,20 @@ async def slash_dispute(inter: discord.Interaction, reason: str = "No reason pro
         return await inter.response.send_message(embed=make_embed("❌ Access Denied", "Only the buyer or a dealer can raise a dispute.", discord.Color.red()), ephemeral=True)
     head_dealer_role = inter.guild.get_role(HEAD_DEALER_ROLE_ID)
     dispute_embed = make_embed(
-        title="<:scam:1569433621326995486> Dispute Raised",
+        title="🚫 Dispute Raised",
         description=f"A dispute has been raised in this ticket by {inter.user.mention}.",
         color=discord.Color.red(),
-        fields=[("<:user:1569433647906295818> Raised By", inter.user.mention, True),
-                ("<:blue_box:1569418546851877015> Product", deal_doc["product"] if deal_doc else "N/A", True),
-                ("<:cash:1569418614069665812> Amount", deal_doc["amount"] if deal_doc else "N/A", True),
-                ("<a:fusionnote:1569418670982037737> Reason", reason, False), ("<:bot_pin:1569418594507296881> Channel", inter.channel.mention, False)],
+        fields=[("👤 Raised By", inter.user.mention, True),
+                ("🔹 Product", deal_doc["product"] if deal_doc else "N/A", True),
+                ("💵 Amount", deal_doc["amount"] if deal_doc else "N/A", True),
+                ("📝 Reason", reason, False), ("📌 Channel", inter.channel.mention, False)],
         footer="A Head Dealer will review this shortly.")
     await inter.response.send_message(content=head_dealer_role.mention if head_dealer_role else "", embed=dispute_embed)
     log_ch = bot.get_channel(TRANSCRIPT_CHANNEL_ID)
     if log_ch:
         await log_ch.send(embed=dispute_embed)
 
-@bot.tree.command(name="tickettransfer", description="Transfer this ticket to another dealer")
+@ticket_group.command(name="transfer", description="Transfer this ticket to another dealer")
 @app_commands.describe(new_dealer="The dealer to transfer this ticket to")
 async def slash_tickettransfer(inter: discord.Interaction, new_dealer: discord.Member):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
@@ -5404,33 +6086,13 @@ async def slash_tickettransfer(inter: discord.Interaction, new_dealer: discord.M
     try:
         await new_dealer.send(embed=make_embed("📨 Ticket Transferred To You",
             f"{inter.user.mention} has transferred a ticket to you.", discord.Color.blurple(),
-            fields=[("<:bot_pin:1569418594507296881> Channel", inter.channel.mention, False), ("🏠 Server", inter.guild.name, False)],
+            fields=[("📌 Channel", inter.channel.mention, False), ("🏠 Server", inter.guild.name, False)],
             footer="Head over to the ticket channel to assist."))
     except discord.Forbidden:
         pass
 
-@bot.tree.command(name="remind", description="Set a reminder in this ticket channel")
-@app_commands.describe(minutes="Minutes until the reminder (1–1440)", message="Reminder message text")
-async def slash_remind(inter: discord.Interaction, minutes: int, message: str = "This is your reminder!"):
-    if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
-        return await inter.response.send_message(embed=make_embed("❌ Not a Ticket", "This command only works in ticket channels.", discord.Color.red()), ephemeral=True)
-    if not can_manage_ticket(inter.user):
-        return await inter.response.send_message(embed=make_embed("❌ Access Denied", "You need Dealer or Ticket Manager role.", discord.Color.red()), ephemeral=True)
-    if minutes < 1 or minutes > 1440:
-        return await inter.response.send_message(embed=make_embed("❌ Invalid Time", "Please provide a time between 1 and 1440 minutes.", discord.Color.red()), ephemeral=True)
-    await inter.response.send_message(embed=make_embed("<:time:1569433638205005975> Reminder Set", f"I'll remind you in **{minutes} minute(s)**.",
-        discord.Color.blurple(), fields=[("📝 Message", message, False)], footer=f"Set by {inter.user.display_name}"))
-    channel_id, author_id, author_name = inter.channel.id, inter.user.id, inter.user.display_name
-    async def send_reminder():
-        await asyncio.sleep(minutes * 60)
-        ch = bot.get_channel(channel_id)
-        if ch:
-            await ch.send(content=f"<@{author_id}>", embed=make_embed(
-                "<:time:1569433638205005975> Reminder", message, discord.Color.gold(),
-                footer=f"Reminder set {minutes} minute(s) ago by {author_name}"))
-    asyncio.create_task(send_reminder())
 
-@bot.tree.command(name="call", description="DM the ticket owner to return to this ticket")
+@ticket_group.command(name="call", description="DM the ticket owner to return to this ticket")
 @app_commands.describe(member="Member to call (leave blank for the ticket owner)")
 async def slash_call(inter: discord.Interaction, member: discord.Member = None):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
@@ -5445,16 +6107,16 @@ async def slash_call(inter: discord.Interaction, member: discord.Member = None):
         if not member:
             return await inter.response.send_message(embed=make_embed("❌ User Not Found", "The ticket owner is no longer in the server.", discord.Color.red()), ephemeral=True)
     try:
-        await member.send(embed=make_embed("<a:announcement:1569418535405617255> You're Being Called!", f"**{inter.user.display_name}** is calling you in your ticket.",
+        await member.send(embed=make_embed("📢 You're Being Called!", f"**{inter.user.display_name}** is calling you in your ticket.",
             discord.Color.orange(),
-            fields=[("<:bot_pin:1569418594507296881> Channel", inter.channel.mention, False), ("🏠 Server", inter.guild.name, False)],
+            fields=[("📌 Channel", inter.channel.mention, False), ("🏠 Server", inter.guild.name, False)],
             footer="Please head back to your ticket channel."))
-        await inter.response.send_message(embed=make_embed("<a:announcement:1569418535405617255> Called!", f"{member.mention} has been DM'd to return to this ticket.", discord.Color.green()))
+        await inter.response.send_message(embed=make_embed("📢 Called!", f"{member.mention} has been DM'd to return to this ticket.", discord.Color.green()))
     except discord.Forbidden:
         await inter.response.send_message(embed=make_embed("⚠️ DM Failed", f"Could not DM {member.mention} — their DMs are closed. Pinging them here instead.", discord.Color.orange()))
         await inter.channel.send(content=f"Hey {member.mention}, you're needed in this ticket!")
 
-@bot.tree.command(name="transcript", description="Generate and send the HTML transcript for this ticket")
+@ticket_group.command(name="transcript", description="Generate and send the HTML transcript for this ticket")
 async def slash_transcript(inter: discord.Interaction):
     if not (inter.channel.name.startswith("ticket-") or inter.channel.name.startswith("buy-") or inter.channel.name.startswith("support-")):
         return await inter.response.send_message(embed=make_embed("❌ Not a Ticket", "This command only works in ticket channels.", discord.Color.red()), ephemeral=True)
@@ -5465,85 +6127,74 @@ async def slash_transcript(inter: discord.Interaction):
     ticket = tickets_col.find_one({"channel_id": inter.channel.id})
     buyer_id = ticket["owner_id"] if ticket else None
     await send_html_transcript(inter.channel, buyer_id)
-    await inter.followup.send(embed=make_embed("<:tick:1569433635717644318> Transcript Sent",
+    await inter.followup.send(embed=make_embed("✅ Transcript Sent",
         "The transcript has been posted to the log channel" + (f" and DMed to <@{buyer_id}>." if buyer_id else "."),
         discord.Color.green()))
 
-@bot.tree.command(name="proofsend", description="Post a proof of delivery image to the proof channel (Dealer only)")
-@app_commands.describe(member="The buyer", amount="Amount paid", item="Item name", image="Proof image attachment")
-async def slash_proofsend(inter: discord.Interaction, member: discord.Member, amount: str, item: str, image: discord.Attachment):
+@bot.tree.command(name="proofsend", description="Post a proof of delivery (up to 4 images) to the proof channel (Dealer only)")
+@app_commands.describe(member="The buyer", amount="Amount paid", item="Item name", image="Proof image",
+                       image2="Extra proof image (optional)", image3="Extra proof image (optional)",
+                       image4="Extra proof image (optional)")
+async def slash_proofsend(inter: discord.Interaction, member: discord.Member, amount: str, item: str,
+                          image: discord.Attachment, image2: discord.Attachment = None,
+                          image3: discord.Attachment = None, image4: discord.Attachment = None):
     if not is_dealer(inter.user):
         return await inter.response.send_message(embed=make_embed("❌ Access Denied", "Only dealers can use /proofsend.", discord.Color.red()), ephemeral=True)
-    if not image.content_type or not image.content_type.startswith("image/"):
+    atts = [x for x in (image, image2, image3, image4) if x is not None]
+    if any(not x.content_type or not x.content_type.startswith("image/") for x in atts):
         return await inter.response.send_message(embed=make_embed("❌ Invalid Attachment",
-            "The attached file is not an image. Please attach a PNG, JPG, or similar image file.", discord.Color.red()), ephemeral=True)
+            "Every attachment must be an image (PNG, JPG, or similar).", discord.Color.red()), ephemeral=True)
     await inter.response.defer(ephemeral=True)
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(image.url) as resp:
-                img_bytes = await resp.read()
-    except Exception:
-        img_bytes = None
-    permanent_url = await upload_to_imgbb(img_bytes, image.filename) if img_bytes else None
-    final_url = permanent_url or image.url
+    urls = await _proof_upload_all(atts)
     footer_text = "Proof Of Delivery"
     proof_ch = bot.get_channel(PROOF_CHANNEL_ID)
     if not proof_ch:
         return await inter.followup.send(embed=make_embed("❌ Proof Channel Not Found",
             "Could not find the proof channel. Check your PROOF_CHANNEL_ID config.", discord.Color.red()), ephemeral=True)
-    await proof_ch.send(embed=make_embed(title=f"# Sold {item}",
-        description=(f"**Dealer:** <@{inter.user.id}>\n**Buyer:** <@{member.id}>\n**Amount:** {amount}"),
-        color=discord.Color.green(), image=final_url, footer=footer_text))
-    await inter.followup.send(embed=make_embed("<:tick:1569433635717644318> Proof Posted", f"Proof for **{item}** has been posted to <#{PROOF_CHANNEL_ID}>.",
+    await _post_proof(proof_ch, inter.user.id, member, amount, item, urls, footer_text)
+    await inter.followup.send(embed=make_embed("✅ Proof Posted", f"Proof for **{item}** ({len(urls)} image{'s' if len(urls) != 1 else ''}) has been posted to <#{PROOF_CHANNEL_ID}>.",
         discord.Color.green(),
-        fields=[("<:user:1569433647906295818> Buyer", member.mention, True), ("<:cash:1569418614069665812> Amount", amount, True), ("📦 Item", item, False)],
+        fields=[("👤 Buyer", member.mention, True), ("💵 Amount", amount, True), ("📦 Item", item, False)],
         footer=footer_text), ephemeral=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  SLASH COMMANDS — SHOP & LTC
 # ══════════════════════════════════════════════════════════════════════════════
 
-@bot.tree.command(name="setshopadminrole", description="Set the shop admin role (Server Owner only)")
+@setup_group.command(name="shopadminrole", description="Set the shop admin role (Server Owner only)")
 @app_commands.describe(role="The shop admin role")
 async def slash_setshopadminrole(inter: discord.Interaction, role: discord.Role):
     if inter.user.id != inter.guild.owner_id:
         return await inter.response.send_message("❌ Server owner only.", ephemeral=True)
     set_config(inter.guild_id, "shop_admin_role", role.id)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Shop admin role set to {role.mention}.")
+    await inter.response.send_message(f"✅ Shop admin role set to {role.mention}.")
 
-@bot.tree.command(name="orderbanner", description="Set the order complete banner image URL")
+@setup_group.command(name="orderbanner", description="Set the order complete banner image URL")
 @app_commands.describe(image_link="URL of the banner image")
 async def slash_orderbanner(inter: discord.Interaction, image_link: str):
     if not is_shop_admin_check(inter.user, inter.guild_id):
         return await inter.response.send_message("❌ Shop admin role required.", ephemeral=True)
     set_config(inter.guild_id, "order_banner", image_link)
-    await inter.response.send_message("<:tick:1569433635717644318> Order complete banner updated!")
+    await inter.response.send_message("✅ Order complete banner updated!")
 
-@bot.tree.command(name="feedbackbanner", description="Set the feedback banner image URL")
-@app_commands.describe(image_link="URL of the banner image")
-async def slash_feedbackbanner(inter: discord.Interaction, image_link: str):
-    if not is_shop_admin_check(inter.user, inter.guild_id):
-        return await inter.response.send_message("❌ Shop admin role required.", ephemeral=True)
-    set_config(inter.guild_id, "feedback_banner", image_link)
-    await inter.response.send_message("<:tick:1569433635717644318> Feedback banner updated!")
 
-@bot.tree.command(name="setfeedbackchannel", description="Set the feedback log channel")
+@setup_group.command(name="feedbackchannel", description="Set the feedback log channel")
 @app_commands.describe(channel="The feedback log channel")
 async def slash_setfeedbackchannel(inter: discord.Interaction, channel: discord.TextChannel):
     if not is_shop_admin_check(inter.user, inter.guild_id):
         return await inter.response.send_message("❌ Shop admin role required.", ephemeral=True)
     set_config(inter.guild_id, "feedback_channel", channel.id)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Feedback log channel set to {channel.mention}")
+    await inter.response.send_message(f"✅ Feedback log channel set to {channel.mention}")
 
-@bot.tree.command(name="setorderchannel", description="Set the order complete channel")
+@setup_group.command(name="orderchannel", description="Set the order complete channel")
 @app_commands.describe(channel="The order complete channel")
 async def slash_setorderchannel(inter: discord.Interaction, channel: discord.TextChannel):
     if not is_shop_admin_check(inter.user, inter.guild_id):
         return await inter.response.send_message("❌ Shop admin role required.", ephemeral=True)
     set_config(inter.guild_id, "order_channel", channel.id)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Order complete channel set to {channel.mention}")
+    await inter.response.send_message(f"✅ Order complete channel set to {channel.mention}")
 
-@bot.tree.command(name="changeorderno", description="Set the next order number")
+@setup_group.command(name="orderno", description="Set the next order number")
 @app_commands.describe(number="The next order number (must be 1 or higher)")
 async def slash_changeorderno(inter: discord.Interaction, number: int):
     if not is_shop_admin_check(inter.user, inter.guild_id):
@@ -5551,7 +6202,7 @@ async def slash_changeorderno(inter: discord.Interaction, number: int):
     if number < 1:
         return await inter.response.send_message("❌ Order number must be 1 or higher.", ephemeral=True)
     config_col.update_one({"guild_id": inter.guild_id}, {"$set": {"order_counter": number - 1}}, upsert=True)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Order counter updated — next order will be **#{number}**")
+    await inter.response.send_message(f"✅ Order counter updated — next order will be **#{number}**")
 
 @bot.tree.command(name="ordercomplete", description="Mark an order as complete and send buyer a feedback DM")
 @app_commands.describe(product="Product", amount="Price/amount e.g. 9.99$ or 0.005 LTC", user="The buyer")
@@ -5578,11 +6229,11 @@ async def slash_ordercomplete(inter: discord.Interaction, product: str, amount: 
     fb_channel_id = cfg.get("feedback_channel", inter.channel.id)
     order_channel_id = cfg.get("order_channel")
     order_ch = (inter.guild.get_channel(int(order_channel_id)) or inter.channel) if order_channel_id else inter.channel
-    order_embed = discord.Embed(title="<a:blueverify:1569418575574212860> Order Completed", color=0x5865F2, timestamp=now)
-    order_embed.add_field(name=f"<:cart:1569418599381340360> Order Number: #{order_num}", value=(
-        f"<:curvedarrow:1569418631803310231> <:Buyer:1569418523015389428> **Buyer:** {buyer.mention}\n"
-        f"<:curvedarrow:1569418631803310231> <:blue_box:1569418546851877015> **Product:** {product}\n"
-        f"<:curvedarrow:1569418631803310231> <:cash:1569418614069665812> **Price:** {amount}"), inline=False)
+    order_embed = discord.Embed(title="☑️ Order Completed", color=0x5865F2, timestamp=now)
+    order_embed.add_field(name=f"🛒 Order Number: #{order_num}", value=(
+        f"↪️ 👤 **Buyer:** {buyer.mention}\n"
+        f"↪️ 📦 **Product:** {product}\n"
+        f"↪️ 💵 **Price:** {amount}"), inline=False)
     if order_banner:
         order_embed.set_image(url=order_banner)
     order_embed.set_footer(text=f"Order Completed by {seller_username} • {inter.guild.name}")
@@ -5602,64 +6253,16 @@ async def slash_ordercomplete(inter: discord.Interaction, product: str, amount: 
     try:
         _dm = await buyer.send(embed=fb_embed, view=fb_view)
         _remember_feedback_request(_dm.id, fb_view)
-        await inter.followup.send(f"<:tick:1569433635717644318> Order #{order_num} completed. Feedback DM sent to {buyer.mention}.")
+        await inter.followup.send(f"✅ Order #{order_num} completed. Feedback DM sent to {buyer.mention}.")
     except discord.Forbidden:
-        await inter.followup.send(f"<:tick:1569433635717644318> Order #{order_num} completed. ⚠️ Could not DM {buyer.mention} — their DMs are closed.")
+        await inter.followup.send(f"✅ Order #{order_num} completed. ⚠️ Could not DM {buyer.mention} — their DMs are closed.")
 
-@bot.tree.command(name="addbal", description="Add balance to a user's account (Shop Admin only)")
-@app_commands.describe(member="The member to add balance to", amount="Amount to add in USD")
-async def slash_addbal(inter: discord.Interaction, member: discord.Member, amount: float):
-    if not is_shop_admin_check(inter.user, inter.guild_id):
-        return await inter.response.send_message("❌ Shop admin role required.", ephemeral=True)
-    _add_balance(member.id, amount)
-    new_bal = _get_balance(member.id)
-    e = discord.Embed(color=0x57F287, description=(
-        f"<:tick:1569433635717644318> Added `${amount:.2f}` to {member.mention}'s balance.\n"
-        f"<:cash:1569418614069665812> **New Balance:** `${new_bal:.2f}`"))
-    await inter.response.send_message(embed=e)
-
-@bot.tree.command(name="setltc", description="Save your LTC wallet address")
-@app_commands.describe(address="Your LTC wallet address")
-async def slash_setltc(inter: discord.Interaction, address: str):
-    ltc_wallets_col.update_one({"user_id": inter.user.id},
-        {"$set": {"ltc_address": address, "updated_at": datetime.datetime.now(datetime.timezone.utc)}}, upsert=True)
-    e = discord.Embed(title="<:tick:1569433635717644318> LTC Wallet Saved", color=0x5865F2,
-                      timestamp=datetime.datetime.now(datetime.timezone.utc))
-    e.add_field(name="\u200b", value=(
-        f"<:Buyer:1569418523015389428> **User:** {inter.user.mention}\n"
-        f"<:blue1:1569418543345438840> <:cash:1569418614069665812> **Address:** `{address}`"), inline=False)
-    e.set_footer(text="LTC Wallet")
-    await inter.response.send_message(embed=e, ephemeral=True)
-
-@bot.tree.command(name="tx", description="Record a TX and DM the wallet owner (Shop Admin only)")
-@app_commands.describe(txid="The LTC transaction ID")
-async def slash_tx(inter: discord.Interaction, txid: str):
-    if not is_shop_admin_check(inter.user, inter.guild_id):
-        return await inter.response.send_message("❌ Shop admin role required.", ephemeral=True)
-    await inter.response.defer()
-    await inter.followup.send(f"<:curvedarrow:1569418631803310231> Looking up TX `{txid}`…")
-    data = await _fetch_ltc_tx(txid)
-    if not data:
-        return await inter.followup.send("❌ Could not fetch that transaction. Double-check the TXID or ensure `BLOCKCYPHER_TOKEN` is set.")
-    confirmations = data.get("confirmations", 0)
-    total_ltc = data.get("total", 0) / 1e8
-    received_at = data.get("received", "Unknown")
-    tx_embed = discord.Embed(title="<:cash:1569418614069665812> Transaction Recorded", color=0xA4C2F4,
-                              timestamp=datetime.datetime.now(datetime.timezone.utc))
-    tx_embed.add_field(name="\u200b", value=(
-        f"<:blue1:1569418543345438840> **TXID:** `{txid}`\n"
-        f"<:cash:1569418614069665812> **Amount:** `{total_ltc:.8f} LTC`\n"
-        f"<:tick:1569433635717644318> **Confirmations:** `{confirmations}`\n"
-        f"<:curvedarrow:1569418631803310231> **Received:** `{received_at}`"), inline=False)
-    tx_embed.set_footer(text="BlockCypher • LTC")
-    await inter.followup.send(embed=tx_embed)
-    await _dm_tx_confirmation(bot, data, txid)
 
 # @bot.tree.command(name="checktx", description="Check the status of an LTC transaction")  # de-registered: over Discord's 100 global slash command limit; .checktx prefix command still works
 @app_commands.describe(txid="The LTC transaction ID")
 async def slash_checktx(inter: discord.Interaction, txid: str):
     await inter.response.defer()
-    await inter.followup.send(f"<:curvedarrow:1569418631803310231> Checking TX `{txid}`…")
+    await inter.followup.send(f"↪️ Checking TX `{txid}`…")
     data = await _fetch_ltc_tx(txid)
     if not data:
         return await inter.followup.send("❌ Transaction not found. Check the TXID or try again later.")
@@ -5667,34 +6270,34 @@ async def slash_checktx(inter: discord.Interaction, txid: str):
     total_ltc = data.get("total", 0) / 1e8
     received_at = data.get("received", "Unknown")
     confirmed = confirmations >= 1
-    status_icon = "<:tick:1569433635717644318>" if confirmed else "<:blue1:1569418543345438840>"
+    status_icon = "✅" if confirmed else "🔷"
     status_text = (f"**Confirmed** ({confirmations} confirmation{'s' if confirmations != 1 else ''})"
                    if confirmed else f"**Pending** ({confirmations} confirmations)")
     check_embed = discord.Embed(title=f"{status_icon} Transaction Status",
         color=0x57F287 if confirmed else 0xFEE75C, timestamp=datetime.datetime.now(datetime.timezone.utc))
     check_embed.add_field(name="\u200b", value=(
-        f"<:blue1:1569418543345438840> **TXID:** `{txid}`\n"
-        f"<:cash:1569418614069665812> **Amount:** `{total_ltc:.8f} LTC`\n"
+        f"🔷 **TXID:** `{txid}`\n"
+        f"💵 **Amount:** `{total_ltc:.8f} LTC`\n"
         f"{status_icon} **Status:** {status_text}\n"
-        f"<:curvedarrow:1569418631803310231> **Received:** `{received_at}`"), inline=False)
+        f"↪️ **Received:** `{received_at}`"), inline=False)
     check_embed.set_footer(text="BlockCypher • LTC")
     await inter.followup.send(embed=check_embed)
     if confirmed:
         await _dm_tx_confirmation(bot, data, txid)
 
-@bot.tree.command(name="setprefix", description="Set a custom command prefix for this server (Admin only)")
+@setup_group.command(name="prefix", description="Set a custom command prefix for this server (Admin only)")
 @app_commands.describe(prefix="The new prefix character(s) e.g. ! or ?")
 async def slash_setprefix(inter: discord.Interaction, prefix: str):
     if not inter.user.guild_permissions.administrator:
         return await inter.response.send_message("❌ Admins only.", ephemeral=True)
     set_config(inter.guild_id, "prefix", prefix)
-    await inter.response.send_message(f"<:tick:1569433635717644318> Custom prefix `{prefix}` added for this server. `.` and `!` always still work.")
+    await inter.response.send_message(f"✅ Custom prefix `{prefix}` added for this server. `.` and `!` always still work.")
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  SLASH COMMANDS — GIVEAWAYS
 # ══════════════════════════════════════════════════════════════════════════════
 
-@bot.tree.command(name="gstart", description="Start a giveaway")
+@giveaway_group.command(name="start", description="Start a giveaway")
 @app_commands.describe(duration="Duration e.g. 1h 30m 1d", winners="Number of winners (1–20)", prize="Giveaway prize description")
 async def slash_gstart(inter: discord.Interaction, duration: str, winners: int, prize: str):
     if not mod_only(inter):
@@ -5721,9 +6324,9 @@ async def slash_gstart(inter: discord.Interaction, duration: str, winners: int, 
         "host_id": inter.user.id, "prize": prize, "num_winners": winners,
         "ends_at": ends_at, "ended": False, "winner_ids": [],
     })
-    await inter.followup.send("<:tick:1569433635717644318> Giveaway started!", ephemeral=True)
+    await inter.followup.send("✅ Giveaway started!", ephemeral=True)
 
-@bot.tree.command(name="gend", description="End a giveaway immediately")
+@giveaway_group.command(name="end", description="End a giveaway immediately")
 @app_commands.describe(message_id="The giveaway message ID (right-click message → Copy ID)")
 async def slash_gend(inter: discord.Interaction, message_id: str):
     if not mod_only(inter):
@@ -5736,12 +6339,12 @@ async def slash_gend(inter: discord.Interaction, message_id: str):
     if not doc:
         return await inter.response.send_message(embed=make_embed("❌ Not Found", f"No active giveaway found with message ID `{mid}`.", discord.Color.red()), ephemeral=True)
     if doc.get("ended"):
-        return await inter.response.send_message(embed=make_embed("⚠️ Already Ended", "That giveaway has already ended. Use `/greroll` to pick new winners.", discord.Color.orange()), ephemeral=True)
+        return await inter.response.send_message(embed=make_embed("⚠️ Already Ended", "That giveaway has already ended. Use `/giveaway reroll` to pick new winners.", discord.Color.orange()), ephemeral=True)
     await inter.response.defer(ephemeral=True)
     await _end_giveaway(doc)
-    await inter.followup.send("<:tick:1569433635717644318> Giveaway ended.", ephemeral=True)
+    await inter.followup.send("✅ Giveaway ended.", ephemeral=True)
 
-@bot.tree.command(name="greroll", description="Re-roll winners for a finished giveaway")
+@giveaway_group.command(name="reroll", description="Re-roll winners for a finished giveaway")
 @app_commands.describe(message_id="The giveaway message ID (right-click message → Copy ID)")
 async def slash_greroll(inter: discord.Interaction, message_id: str):
     if not mod_only(inter):
@@ -5771,7 +6374,7 @@ async def slash_greroll(inter: discord.Interaction, message_id: str):
         return await inter.followup.send(embed=discord.Embed(description="😔 No valid entries found — could not pick new winners.", color=discord.Color.red()))
     mentions = " ".join(f"<@{w}>" for w in winner_ids)
     reroll_embed = discord.Embed(
-        title="<a:bot_loading:1569418586680991776> Giveaway Re-rolled!",
+        title="⏳ Giveaway Re-rolled!",
         description=(f"New winner(s): {mentions}\n**Prize:** {doc['prize']}\n\n[Jump to Giveaway]({message.jump_url})"),
         color=discord.Color.from_rgb(0, 200, 220),
         timestamp=datetime.datetime.now(datetime.timezone.utc))
@@ -5784,13 +6387,13 @@ async def slash_greroll(inter: discord.Interaction, message_id: str):
         await message.edit(embed=updated_embed)
     except Exception:
         pass
-    await inter.followup.send("<:tick:1569433635717644318> Re-rolled!", ephemeral=True)
+    await inter.followup.send("✅ Re-rolled!", ephemeral=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  SLASH COMMANDS — SCHEDULED MESSAGES
 # ══════════════════════════════════════════════════════════════════════════════
 
-@bot.tree.command(name="setscheuledmessage", description="Schedule a recurring message in this channel")
+@schedule_group.command(name="add", description="Schedule a recurring message in this channel")
 @app_commands.describe(time="Interval e.g. 10m 2h 1d", message="The message to send repeatedly")
 async def slash_setscheuledmessage(inter: discord.Interaction, time: str, message: str):
     if not mod_only(inter):
@@ -5805,12 +6408,12 @@ async def slash_setscheuledmessage(inter: discord.Interaction, time: str, messag
         "message": message, "interval_seconds": interval_seconds,
         "created_by": inter.user.id, "created_at": now, "next_run": now, "last_message_id": None,
     })
-    await inter.response.send_message(embed=make_embed("<:tick:1569433635717644318> Scheduled Message Set",
+    await inter.response.send_message(embed=make_embed("✅ Scheduled Message Set",
         f"This message will be sent here every **{time}**, deleting the previous one first.",
         discord.Color.green(),
         fields=[("🆔 Name/ID", name, False), ("💬 Message", message[:1000], False)]), ephemeral=True)
 
-@bot.tree.command(name="removeschedulemessage", description="Remove a scheduled message by name/ID")
+@schedule_group.command(name="remove", description="Remove a scheduled message by name/ID")
 @app_commands.describe(name="The scheduled message name/ID (leave blank to list all)")
 async def slash_removeschedulemessage(inter: discord.Interaction, name: str = None):
     if not mod_only(inter):
@@ -5818,7 +6421,7 @@ async def slash_removeschedulemessage(inter: discord.Interaction, name: str = No
     if not name:
         docs = list(scheduled_messages_col.find({"guild_id": inter.guild_id}))
         if not docs:
-            return await inter.response.send_message(embed=make_embed("<:bot_info:1569418584059281528> No Scheduled Messages", "No scheduled messages exist in this server.", discord.Color.blurple()), ephemeral=True)
+            return await inter.response.send_message(embed=make_embed("ℹ️ No Scheduled Messages", "No scheduled messages exist in this server.", discord.Color.blurple()), ephemeral=True)
         listing = "\n".join(f"`{d['name']}` — <#{d['channel_id']}> — {d['message'][:50]}" for d in docs)
         return await inter.response.send_message(embed=make_embed("📋 Scheduled Messages", listing, discord.Color.blurple()), ephemeral=True)
     name = name.strip()
@@ -5839,127 +6442,12 @@ async def slash_removeschedulemessage(inter: discord.Interaction, name: str = No
     await inter.response.send_message(embed=make_embed("🗑️ Scheduled Message Removed",
         f"Scheduled message `{name}` has been removed and will no longer be sent.", discord.Color.green()), ephemeral=True)
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  SLASH COMMANDS — EMOJI MANAGEMENT
-# ══════════════════════════════════════════════════════════════════════════════
-
-@bot.tree.command(name="addemoji", description="Add one or more custom emojis from other servers")
-@app_commands.describe(emojis="Custom emoji mentions separated by spaces e.g. <:cool:123> <a:wave:456>")
-async def slash_addemoji(inter: discord.Interaction, emojis: str):
-    if not mod_only(inter):
-        return await inter.response.send_message(embed=make_embed("❌ Access Denied", "You need mod permissions to add emojis.", discord.Color.red()), ephemeral=True)
-    if not inter.guild.me.guild_permissions.manage_emojis:
-        return await inter.response.send_message(embed=make_embed("❌ Missing Permission", "I need the **Manage Emojis and Stickers** permission.", discord.Color.red()), ephemeral=True)
-    emoji_inputs = emojis.split()
-    await inter.response.defer()
-    existing_names = [e.name for e in inter.guild.emojis]
-    results_ok, results_err = [], []
-    for raw in emoji_inputs:
-        emoji_id, name, animated = _parse_emoji_input(raw)
-        if emoji_id is None:
-            results_err.append(f"`{raw}` — Could not parse as a custom emoji or ID.")
-            continue
-        display_name = name or f"emoji_{emoji_id}"
-        img_bytes = await _download_emoji(emoji_id, animated)
-        if not img_bytes:
-            img_bytes = await _download_emoji(emoji_id, not animated)
-            if img_bytes:
-                animated = not animated
-        if not img_bytes:
-            results_err.append(f"`{display_name}` (`{emoji_id}`) — Failed to download from Discord CDN.")
-            continue
-        safe_name = _safe_emoji_name(display_name, existing_names)
-        existing_names.append(safe_name)
-        try:
-            new_emoji = await inter.guild.create_custom_emoji(name=safe_name, image=img_bytes, reason=f"Added by {inter.user} via /addemoji")
-            kind = "Animated" if new_emoji.animated else "Static"
-            results_ok.append(f"{new_emoji} `:{new_emoji.name}:` — {kind}")
-            emoji_log_col.insert_one({"guild_id": inter.guild_id, "emoji_id": new_emoji.id, "name": new_emoji.name,
-                "source_id": emoji_id, "animated": new_emoji.animated, "added_by": inter.user.id,
-                "added_at": datetime.datetime.now(datetime.timezone.utc)})
-        except discord.HTTPException as e:
-            if e.code == 30008: results_err.append(f"`{safe_name}` — Server emoji limit reached.")
-            elif e.code == 50013: results_err.append(f"`{safe_name}` — Missing permission to create emojis.")
-            else: results_err.append(f"`{safe_name}` — Discord error: `{e.text}`")
-        except Exception as e:
-            results_err.append(f"`{safe_name}` — Unexpected error: `{e}`")
-    desc_parts = []
-    if results_ok: desc_parts.append("**<:tick:1569433635717644318> Added:**\n" + "\n".join(results_ok))
-    if results_err: desc_parts.append("**❌ Failed:**\n" + "\n".join(results_err))
-    color = discord.Color.green() if results_ok and not results_err else (discord.Color.orange() if results_ok else discord.Color.red())
-    title = f"<:tick:1569433635717644318> {len(results_ok)} Emoji(s) Added" if not results_err else f"⚠️ {len(results_ok)} Added, {len(results_err)} Failed"
-    await inter.followup.send(embed=make_embed(title, "\n\n".join(desc_parts), color))
-
-@bot.tree.command(name="removeemoji", description="Remove a custom emoji from this server")
-@app_commands.describe(emoji="The emoji to remove — mention it or type its name")
-async def slash_removeemoji(inter: discord.Interaction, emoji: str):
-    if not mod_only(inter):
-        return await inter.response.send_message(embed=make_embed("❌ Access Denied", "You need mod permissions to remove emojis.", discord.Color.red()), ephemeral=True)
-    if not inter.guild.me.guild_permissions.manage_emojis:
-        return await inter.response.send_message(embed=make_embed("❌ Missing Permission", "I need the **Manage Emojis and Stickers** permission.", discord.Color.red()), ephemeral=True)
-    emoji_id, _, _ = _parse_emoji_input(emoji.strip())
-    target_emoji = None
-    if emoji_id:
-        target_emoji = discord.utils.get(inter.guild.emojis, id=emoji_id)
-    if not target_emoji:
-        target_emoji = discord.utils.find(lambda e: e.name.lower() == emoji.strip().lstrip(":").rstrip(":").lower(), inter.guild.emojis)
-    if not target_emoji:
-        return await inter.response.send_message(embed=make_embed("❌ Emoji Not Found", f"Could not find emoji `{emoji}` in this server.", discord.Color.red()), ephemeral=True)
-    emoji_name = target_emoji.name
-    try:
-        await target_emoji.delete(reason=f"Removed by {inter.user} via /removeemoji")
-    except discord.Forbidden:
-        return await inter.response.send_message(embed=make_embed("❌ Permission Denied", "I can't delete that emoji.", discord.Color.red()), ephemeral=True)
-    emoji_log_col.update_one({"guild_id": inter.guild_id, "emoji_id": target_emoji.id},
-        {"$set": {"removed_by": inter.user.id, "removed_at": datetime.datetime.now(datetime.timezone.utc)}})
-    await inter.response.send_message(embed=make_embed("🗑️ Emoji Removed", f"Emoji `:{emoji_name}:` has been removed from this server.", discord.Color.green()))
-
-# @bot.tree.command(name="renameemoji", description="Rename a custom emoji in this server")  # de-registered: over Discord's 100 global slash command limit; .renameemoji prefix command still works
-@app_commands.describe(emoji="The emoji to rename — mention it or type its name", new_name="New name for the emoji")
-async def slash_renameemoji(inter: discord.Interaction, emoji: str, new_name: str):
-    if not mod_only(inter):
-        return await inter.response.send_message(embed=make_embed("❌ Access Denied", "You need mod permissions to rename emojis.", discord.Color.red()), ephemeral=True)
-    if not inter.guild.me.guild_permissions.manage_emojis:
-        return await inter.response.send_message(embed=make_embed("❌ Missing Permission", "I need the **Manage Emojis and Stickers** permission.", discord.Color.red()), ephemeral=True)
-    emoji_id, _, _ = _parse_emoji_input(emoji.strip())
-    target_emoji = None
-    if emoji_id:
-        target_emoji = discord.utils.get(inter.guild.emojis, id=emoji_id)
-    if not target_emoji:
-        target_emoji = discord.utils.find(lambda e: e.name.lower() == emoji.strip().lstrip(":").rstrip(":").lower(), inter.guild.emojis)
-    if not target_emoji:
-        return await inter.response.send_message(embed=make_embed("❌ Emoji Not Found", f"Could not find emoji `{emoji}` in this server.", discord.Color.red()), ephemeral=True)
-    existing_names = [e.name for e in inter.guild.emojis if e.id != target_emoji.id]
-    safe_name = _safe_emoji_name(new_name.strip(), existing_names)
-    old_name = target_emoji.name
-    try:
-        await target_emoji.edit(name=safe_name, reason=f"Renamed by {inter.user} via /renameemoji")
-    except discord.Forbidden:
-        return await inter.response.send_message(embed=make_embed("❌ Permission Denied", "I can't rename that emoji.", discord.Color.red()), ephemeral=True)
-    await inter.response.send_message(embed=make_embed("✏️ Emoji Renamed", f"Renamed `:{old_name}:` → `:{safe_name}:`", discord.Color.green()))
-
-# @bot.tree.command(name="listemoji", description="List all custom emojis in this server")  # de-registered: over Discord's 100 global slash command limit; .listemoji prefix command still works
-async def slash_listemoji(inter: discord.Interaction):
-    emojis = inter.guild.emojis
-    if not emojis:
-        return await inter.response.send_message(embed=make_embed("<:bot_info:1569418584059281528> No Custom Emojis", "This server has no custom emojis yet. Use `/addemoji` to add some!", discord.Color.blurple()), ephemeral=True)
-    static = [e for e in emojis if not e.animated]
-    animated_list = [e for e in emojis if e.animated]
-    limit = inter.guild.emoji_limit
-    desc = f"**Total:** {len(emojis)}/{limit * 2} slots used\n**Static:** {len(static)}/{limit}  |  **Animated:** {len(animated_list)}/{limit}\n\n"
-    if static:
-        desc += f"**Static Emojis:**\n{' '.join(str(e) for e in static[:40])}\n\n"
-    if animated_list:
-        desc += f"**Animated Emojis:**\n{' '.join(str(e) for e in animated_list[:40])}"
-    if len(emojis) > 80:
-        desc += f"\n\n*...and {len(emojis) - 80} more (showing first 80)*"
-    await inter.response.send_message(embed=make_embed(f"😀 Emojis — {inter.guild.name}", desc, discord.Color.blurple()), ephemeral=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  SLASH COMMANDS — TOS SYSTEM
 # ══════════════════════════════════════════════════════════════════════════════
 
-@bot.tree.command(name="tosadd", description="Add a TOS section (Admin only)")
+@tos_group.command(name="add", description="Add a TOS section (Admin only)")
 @app_commands.describe(subject="Section title (max 100 chars)", content="TOS text content (max 4000 chars)")
 async def slash_tosadd(inter: discord.Interaction, subject: str, content: str):
     if not inter.user.guild_permissions.administrator:
@@ -5977,18 +6465,18 @@ async def slash_tosadd(inter: discord.Interaction, subject: str, content: str):
         return await inter.response.send_message(embed=make_embed("❌ Limit Reached", "Maximum of **25 TOS sections** (Discord dropdown limit). Remove one first.", discord.Color.red()), ephemeral=True)
     existing = tos_col.find_one({"guild_id": inter.guild_id, "subject": subject})
     if existing:
-        return await inter.response.send_message(embed=make_embed("⚠️ Already Exists", f"A TOS section named **{subject}** already exists. Use `/tosedit` to update it.", discord.Color.orange()), ephemeral=True)
+        return await inter.response.send_message(embed=make_embed("⚠️ Already Exists", f"A TOS section named **{subject}** already exists. Use `/tos edit` to update it.", discord.Color.orange()), ephemeral=True)
     max_order_doc = tos_col.find_one({"guild_id": inter.guild_id}, sort=[("order", -1)])
     next_order = (max_order_doc.get("order", 0) + 1) if max_order_doc else 1
     tos_col.insert_one({"guild_id": inter.guild_id, "subject": subject, "content": content,
         "order": next_order, "emoji": None, "added_by": inter.user.id,
         "added_at": datetime.datetime.now(datetime.timezone.utc)})
-    await inter.response.send_message(embed=make_embed("<:tick:1569433635717644318> TOS Section Added",
+    await inter.response.send_message(embed=make_embed("✅ TOS Section Added",
         f"**Subject:** {subject}\n**Preview:** {content[:200]}{'...' if len(content) > 200 else ''}",
         discord.Color.green(), fields=[("📊 Total Sections", str(count + 1), True)]), ephemeral=True)
     await _refresh_all_tos_panels(inter.guild)
 
-@bot.tree.command(name="tosremove", description="Remove a TOS section (Admin only)")
+@tos_group.command(name="remove", description="Remove a TOS section (Admin only)")
 @app_commands.describe(subject="The exact subject/title of the section to remove")
 async def slash_tosremove(inter: discord.Interaction, subject: str):
     if not inter.user.guild_permissions.administrator:
@@ -6003,7 +6491,7 @@ async def slash_tosremove(inter: discord.Interaction, subject: str):
     await inter.response.send_message(embed=make_embed("🗑️ TOS Section Removed", f"Section **{subject}** has been removed from the TOS.", discord.Color.green()), ephemeral=True)
     await _refresh_all_tos_panels(inter.guild)
 
-@bot.tree.command(name="tosedit", description="Edit an existing TOS section (Admin only)")
+@tos_group.command(name="edit", description="Edit an existing TOS section (Admin only)")
 @app_commands.describe(subject="The exact subject/title of the section to edit", new_content="The updated TOS text")
 async def slash_tosedit(inter: discord.Interaction, subject: str, new_content: str):
     if not inter.user.guild_permissions.administrator:
@@ -6028,20 +6516,20 @@ async def slash_tosedit(inter: discord.Interaction, subject: str, new_content: s
 async def slash_toslist(inter: discord.Interaction):
     entries = _get_tos_entries(inter.guild_id)
     if not entries:
-        return await inter.response.send_message(embed=make_embed("<a:rules:1569433616071532589> No TOS Sections",
-            "No TOS sections have been added yet. Use `/tosadd` to add the first one.", discord.Color.blurple()), ephemeral=True)
+        return await inter.response.send_message(embed=make_embed("📜 No TOS Sections",
+            "No TOS sections have been added yet. Use `/tos add` to add the first one.", discord.Color.blurple()), ephemeral=True)
     lines = [f"**{i+1}.** {'`' + e.get('emoji','') + '` ' if e.get('emoji') else ''}`{e['subject']}`" for i, e in enumerate(entries)]
-    await inter.response.send_message(embed=make_embed(f"<a:rules:1569433616071532589> TOS Sections — {len(entries)}/25",
+    await inter.response.send_message(embed=make_embed(f"📜 TOS Sections — {len(entries)}/25",
         "\n".join(lines), discord.Color.blurple(),
-        fields=[("➕ Add", "`/tosadd`", True), ("✏️ Edit", "`/tosedit`", True), ("🗑️ Remove", "`/tosremove`", True),
+        fields=[("➕ Add", "`/tos add`", True), ("✏️ Edit", "`/tos edit`", True), ("🗑️ Remove", "`/tos remove`", True),
                 ("🔢 Reorder", "`/tosreorder`", True), ("😀 Set Emoji", "`/tosemoji`", True)]), ephemeral=True)
 
 # @bot.tree.command(name="tosorder", description="Show current TOS section order pre-formatted for /tosreorder")  # de-registered: over Discord's 100 global slash command limit; .tosorder prefix command still works
 async def slash_tosorder(inter: discord.Interaction):
     entries = _get_tos_entries(inter.guild_id)
     if not entries:
-        return await inter.response.send_message(embed=make_embed("<a:rules:1569433616071532589> No TOS Sections",
-            "No TOS sections have been added yet. Use `/tosadd` to add one.", discord.Color.blurple()), ephemeral=True)
+        return await inter.response.send_message(embed=make_embed("📜 No TOS Sections",
+            "No TOS sections have been added yet. Use `/tos add` to add one.", discord.Color.blurple()), ephemeral=True)
     formatted = " ".join(f"[{e['subject']}]" for e in entries)
     numbered  = "\n".join(f"**{i+1}.** `{e['subject']}`" for i, e in enumerate(entries))
     await inter.response.send_message(embed=make_embed(
@@ -6058,7 +6546,7 @@ async def slash_tosview(inter: discord.Interaction, subject: str):
     if not entry:
         return await inter.response.send_message(embed=make_embed("❌ Not Found",
             f"No TOS section named **{subject}** found. Use `/toslist` to view all sections.", discord.Color.red()), ephemeral=True)
-    e = discord.Embed(title=f"<a:rules:1569433616071532589> {entry['subject']}", description=entry["content"],
+    e = discord.Embed(title=f"📜 {entry['subject']}", description=entry["content"],
         color=discord.Color.blurple(), timestamp=datetime.datetime.now(datetime.timezone.utc))
     e.set_footer(text="Terms of Service")
     await inter.response.send_message(embed=e, ephemeral=True)
@@ -6109,7 +6597,7 @@ async def slash_tosemoji(inter: discord.Interaction, subject: str, emoji: str):
             f"No TOS section named **{subject}**.\n\n**Available subjects:**\n{subjects_list}", discord.Color.red()), ephemeral=True)
     if raw_emoji.lower() in ("none", "remove", "clear", "-"):
         tos_col.update_one({"guild_id": inter.guild_id, "subject": subject}, {"$set": {"emoji": None}})
-        await inter.response.send_message(embed=make_embed("<:tick:1569433635717644318> Emoji Removed", f"Emoji cleared from **{subject}** in the TOS dropdown.", discord.Color.green()), ephemeral=True)
+        await inter.response.send_message(embed=make_embed("✅ Emoji Removed", f"Emoji cleared from **{subject}** in the TOS dropdown.", discord.Color.green()), ephemeral=True)
         return await _refresh_all_tos_panels(inter.guild)
     unicode_emoji_pattern = _re.compile(
         r"[\U0001F000-\U0001FFFF\U00002600-\U000027BF\U0000FE00-\U0000FE0F"
@@ -6120,7 +6608,7 @@ async def slash_tosemoji(inter: discord.Interaction, subject: str, emoji: str):
     is_custom  = bool(custom_emoji_pattern.match(raw_emoji))
     if not is_unicode and not is_custom:
         return await inter.response.send_message(embed=make_embed("❌ Invalid Emoji",
-            "Please provide a valid emoji.\n• Unicode emoji: `📋` `<:tick:1569433635717644318>`\n• Custom emoji: `<:name:id>`\n• To clear: `none`", discord.Color.red()), ephemeral=True)
+            "Please provide a valid emoji.\n• Unicode emoji: `📋` `✅`\n• Custom emoji: `<:name:id>`\n• To clear: `none`", discord.Color.red()), ephemeral=True)
     if is_custom:
         m = _re.match(r"<a?:([a-zA-Z0-9_]+):(\d+)>", raw_emoji)
         if m:
@@ -6144,6 +6632,8 @@ async def slash_tosemoji(inter: discord.Interaction, subject: str, emoji: str):
 
 @bot.event
 async def on_command_error(ctx, error):
+    if isinstance(error, commands.CheckFailure) and ctx.guild and not _guild_allowed(ctx.guild.id):
+        return                                    # prefix command in a server that isn't yours: stay silent
     if isinstance(error, commands.CommandInvokeError):
         error = error.original
     if isinstance(error, discord.Forbidden):
@@ -6186,11 +6676,11 @@ async def on_slash_error(inter: discord.Interaction, error: app_commands.AppComm
 #    .gend   <message_id>               — ends giveaway immediately & picks winners
 #    .greroll <message_id>              — re-rolls winner(s) from existing reactions
 #
-#  Reaction emoji: <a:blueverify:1569418575574212860>  (animated custom emoji)
+#  Reaction emoji: ☑️  (animated custom emoji)
 #  Falls back to 🎉 if the custom emoji is unavailable.
 # ══════════════════════════════════════════════════════════════════════════════
 
-GIVEAWAY_EMOJI_STR = "<a:blueverify:1569418575574212860>"  # shown in embeds
+GIVEAWAY_EMOJI_STR = "☑️"  # shown in embeds
 GIVEAWAY_EMOJI_RAW = "blueverify"                          # name used for reaction lookup
 
 # ── Duration parser ────────────────────────────────────────────────────────────
@@ -6214,32 +6704,32 @@ def _giveaway_embed(prize: str, winners: int, host_id: int,
     color = discord.Color.from_rgb(0, 200, 220) if not ended else discord.Color.from_rgb(80, 80, 80)
     unix_ts = int(ends_at.timestamp())
 
-    GE = "<a:Boosters:1569418520687808533>"   # gift emoji for inside embeds
+    GE = "🚀"   # gift emoji for inside embeds
 
     if ended and winner_ids:
         mentions = ", ".join(f"<@{w}>" for w in winner_ids)
         desc = (
-            f"<a:ARROW_2:1569418515943784618> **Prize:** {prize}\n"
-            f"<a:ARROW_2:1569418515943784618> **Winners:** {mentions}\n"
-            f"<a:ARROW_2:1569418515943784618> **Hosted by:** <@{host_id}>\n\n"
-            f"<a:ARROW_2:1569418515943784618> **Ended:** <t:{unix_ts}:R>"
+            f"➡️ **Prize:** {prize}\n"
+            f"➡️ **Winners:** {mentions}\n"
+            f"➡️ **Hosted by:** <@{host_id}>\n\n"
+            f"➡️ **Ended:** <t:{unix_ts}:R>"
         )
         title = f"{GE} Giveaway Ended"
     elif ended:
         desc = (
-            f"<a:ARROW_2:1569418515943784618> **Prize:** {prize}\n"
-            f"<a:ARROW_2:1569418515943784618> **Winners:** *No valid entries*\n"
-            f"<a:ARROW_2:1569418515943784618> **Hosted by:** <@{host_id}>\n\n"
-            f"<a:ARROW_2:1569418515943784618> **Ended:** <t:{unix_ts}:R>"
+            f"➡️ **Prize:** {prize}\n"
+            f"➡️ **Winners:** *No valid entries*\n"
+            f"➡️ **Hosted by:** <@{host_id}>\n\n"
+            f"➡️ **Ended:** <t:{unix_ts}:R>"
         )
         title = f"{GE} Giveaway Ended"
     else:
         desc = (
-            f"<a:ARROW_2:1569418515943784618> **Prize:** {prize}\n"
-            f"<a:ARROW_2:1569418515943784618> **Winners:** {winners}\n"
-            f"<a:ARROW_2:1569418515943784618> **Hosted by:** <@{host_id}>\n\n"
+            f"➡️ **Prize:** {prize}\n"
+            f"➡️ **Winners:** {winners}\n"
+            f"➡️ **Hosted by:** <@{host_id}>\n\n"
             f"React with {GIVEAWAY_EMOJI_STR} to enter!\n"
-            f"<a:ARROW_2:1569418515943784618> **Ends:** <t:{unix_ts}:R> (<t:{unix_ts}:f>)"
+            f"➡️ **Ends:** <t:{unix_ts}:R> (<t:{unix_ts}:f>)"
         )
         title = f"{GE} New Giveaway {GE}"
 
@@ -6307,7 +6797,7 @@ async def _end_giveaway(doc: dict):
     if winner_ids:
         mentions = " ".join(f"<@{w}>" for w in winner_ids)
         announce_embed = discord.Embed(
-            title="<a:Boosters:1569418520687808533> Giveaway Winners!",
+            title="🚀 Giveaway Winners!",
             description=(
                 f"Congratulations {mentions}!\n"
                 f"You won **{doc['prize']}**!\n\n"
@@ -6512,7 +7002,7 @@ async def greroll(ctx, message_id: int = None):
 
     mentions = " ".join(f"<@{w}>" for w in winner_ids)
     reroll_embed = discord.Embed(
-        title="<a:bot_loading:1569418586680991776> Giveaway Re-rolled!",
+        title="⏳ Giveaway Re-rolled!",
         description=(
             f"New winner(s): {mentions}\n"
             f"**Prize:** {doc['prize']}\n\n"
@@ -6653,7 +7143,7 @@ async def setscheuledmessage(ctx, time: str = None, *, message: str = None):
     })
 
     await ctx.send(embed=make_embed(
-        "<:tick:1569433635717644318> Scheduled Message Set",
+        "✅ Scheduled Message Set",
         f"This message will be sent here every **{time}**, deleting the previous one first.",
         discord.Color.green(),
         fields=[("🆔 Name/ID", name, False), ("💬 Message", message[:1000], False)]))
@@ -6712,314 +7202,6 @@ async def removeschedulemessage(ctx, *, name: str = None):
         discord.Color.green()))
 
 
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  EMOJI MANAGEMENT — .addemoji / .removeemoji / .listemoji / .renameemoji
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _parse_emoji_input(raw: str):
-    """
-    Accept a custom emoji mention (<:name:id> or <a:name:id>) or a raw emoji ID.
-    Returns (emoji_id, name, animated) or (None, None, None) on failure.
-    """
-    # Animated emoji
-    m = _re.match(r"<a:([a-zA-Z0-9_]+):(\d+)>", raw.strip())
-    if m:
-        return int(m.group(2)), m.group(1), True
-    # Static emoji
-    m = _re.match(r"<:([a-zA-Z0-9_]+):(\d+)>", raw.strip())
-    if m:
-        return int(m.group(2)), m.group(1), False
-    # Raw numeric ID — name unknown, not animated (best-effort)
-    if raw.strip().isdigit():
-        return int(raw.strip()), None, False
-    return None, None, None
-
-
-async def _download_emoji(emoji_id: int, animated: bool) -> bytes | None:
-    """Download emoji image bytes from Discord's CDN."""
-    ext = "gif" if animated else "png"
-    url = f"https://cdn.discordapp.com/emojis/{emoji_id}.{ext}?size=128&quality=lossless"
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-                if resp.status == 200:
-                    return await resp.read()
-    except Exception:
-        pass
-    # Fallback: try the other extension
-    ext2 = "png" if animated else "gif"
-    url2 = f"https://cdn.discordapp.com/emojis/{emoji_id}.{ext2}?size=128"
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url2, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-                if resp.status == 200:
-                    return await resp.read()
-    except Exception:
-        pass
-    return None
-
-
-def _safe_emoji_name(name: str, existing_names: list[str]) -> str:
-    """
-    Sanitize emoji name: only alphanumeric + underscores, length 2-32.
-    Resolve duplicates by appending _2, _3, etc.
-    """
-    sanitized = _re.sub(r"[^a-zA-Z0-9_]", "_", name)[:32]
-    if len(sanitized) < 2:
-        sanitized = sanitized + "_e"
-    candidate = sanitized
-    counter = 2
-    while candidate.lower() in [n.lower() for n in existing_names]:
-        candidate = f"{sanitized[:28]}_{counter}"
-        counter += 1
-    return candidate
-
-
-@bot.command(name="addemoji")
-async def addemoji(ctx, *emoji_inputs):
-    """Add one or more emojis from other servers.
-    Usage: .addemoji <emoji1> <emoji2> ...
-    Accepts custom emoji mentions or raw emoji IDs."""
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send(embed=make_embed(
-            "❌ Access Denied", "You need mod permissions to add emojis.", discord.Color.red()))
-
-    if not ctx.guild.me.guild_permissions.manage_emojis:
-        return await ctx.send(embed=make_embed(
-            "❌ Missing Permission",
-            "I need the **Manage Emojis and Stickers** permission to add emojis.",
-            discord.Color.red()))
-
-    if not emoji_inputs:
-        return await ctx.send(embed=make_embed(
-            "❌ Invalid Usage",
-            "**Usage:** `.addemoji <emoji1> <emoji2> ...`\n"
-            "**Example:** `.addemoji <:cool:123456789> <a:wave:987654321>`\n\n"
-            "You can paste emojis from other servers directly into the command.",
-            discord.Color.red()))
-
-    existing_names = [e.name for e in ctx.guild.emojis]
-    results_ok  = []
-    results_err = []
-
-    status_msg = await ctx.send(embed=make_embed(
-        "<a:bot_loading:1569418586680991776> Processing...",
-        f"Downloading and uploading **{len(emoji_inputs)}** emoji(s). Please wait...",
-        discord.Color.blurple()))
-
-    for raw in emoji_inputs:
-        emoji_id, name, animated = _parse_emoji_input(raw)
-        if emoji_id is None:
-            results_err.append(f"`{raw}` — Could not parse as a custom emoji or ID.")
-            continue
-
-        # Determine display name
-        display_name = name or f"emoji_{emoji_id}"
-
-        # Download image
-        img_bytes = await _download_emoji(emoji_id, animated)
-        if not img_bytes:
-            # Try the opposite extension
-            img_bytes = await _download_emoji(emoji_id, not animated)
-            if img_bytes:
-                animated = not animated
-        if not img_bytes:
-            results_err.append(f"`{display_name}` (`{emoji_id}`) — Failed to download from Discord CDN.")
-            continue
-
-        # Pick a safe, non-duplicate name
-        safe_name = _safe_emoji_name(display_name, existing_names)
-        existing_names.append(safe_name)  # Reserve it before next iteration
-
-        try:
-            new_emoji = await ctx.guild.create_custom_emoji(
-                name=safe_name,
-                image=img_bytes,
-                reason=f"Added by {ctx.author} via .addemoji")
-            kind = "Animated" if new_emoji.animated else "Static"
-            results_ok.append(f"{new_emoji} `:{new_emoji.name}:` — {kind}")
-            # Log to DB
-            emoji_log_col.insert_one({
-                "guild_id": ctx.guild.id,
-                "emoji_id": new_emoji.id,
-                "name": new_emoji.name,
-                "source_id": emoji_id,
-                "animated": new_emoji.animated,
-                "added_by": ctx.author.id,
-                "added_at": datetime.datetime.now(datetime.timezone.utc),
-            })
-        except discord.HTTPException as e:
-            if e.code == 30008:
-                results_err.append(f"`{safe_name}` — Server emoji limit reached.")
-            elif e.code == 50013:
-                results_err.append(f"`{safe_name}` — Missing permission to create emojis.")
-            else:
-                results_err.append(f"`{safe_name}` — Discord error: `{e.text}`")
-        except Exception as e:
-            results_err.append(f"`{safe_name}` — Unexpected error: `{e}`")
-
-    # Build result embed
-    desc_parts = []
-    if results_ok:
-        desc_parts.append("**<:tick:1569433635717644318> Added:**\n" + "\n".join(results_ok))
-    if results_err:
-        desc_parts.append("**❌ Failed:**\n" + "\n".join(results_err))
-
-    color = discord.Color.green() if results_ok and not results_err else (
-        discord.Color.orange() if results_ok else discord.Color.red())
-    title = (f"<:tick:1569433635717644318> {len(results_ok)} Emoji(s) Added" if not results_err
-             else f"⚠️ {len(results_ok)} Added, {len(results_err)} Failed")
-
-    result_embed = make_embed(title, "\n\n".join(desc_parts), color)
-    try:
-        await status_msg.edit(embed=result_embed)
-    except Exception:
-        await ctx.send(embed=result_embed)
-
-
-@bot.command(name="removeemoji")
-async def removeemoji(ctx, *, emoji_input: str = None):
-    """Remove an emoji from this server by name or mention.
-    Usage: .removeemoji <:emojiname:> or .removeemoji emojiname"""
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send(embed=make_embed(
-            "❌ Access Denied", "You need mod permissions to remove emojis.", discord.Color.red()))
-
-    if not ctx.guild.me.guild_permissions.manage_emojis:
-        return await ctx.send(embed=make_embed(
-            "❌ Missing Permission",
-            "I need the **Manage Emojis and Stickers** permission.",
-            discord.Color.red()))
-
-    if not emoji_input:
-        return await ctx.send(embed=make_embed(
-            "❌ Invalid Usage",
-            "**Usage:** `.removeemoji <emoji>` or `.removeemoji emojiname`",
-            discord.Color.red()))
-
-    emoji_input = emoji_input.strip()
-    # Try to find by mention
-    emoji_id, name, _ = _parse_emoji_input(emoji_input)
-    target_emoji = None
-
-    if emoji_id:
-        target_emoji = discord.utils.get(ctx.guild.emojis, id=emoji_id)
-    if not target_emoji:
-        # Search by name (case-insensitive)
-        target_emoji = discord.utils.find(
-            lambda e: e.name.lower() == emoji_input.lstrip(":").rstrip(":").lower(),
-            ctx.guild.emojis)
-
-    if not target_emoji:
-        return await ctx.send(embed=make_embed(
-            "❌ Emoji Not Found",
-            f"Could not find emoji `{emoji_input}` in this server.",
-            discord.Color.red()))
-
-    emoji_name = target_emoji.name
-    try:
-        await target_emoji.delete(reason=f"Removed by {ctx.author} via .removeemoji")
-    except discord.Forbidden:
-        return await ctx.send(embed=make_embed(
-            "❌ Permission Denied", "I can't delete that emoji.", discord.Color.red()))
-
-    emoji_log_col.update_one(
-        {"guild_id": ctx.guild.id, "emoji_id": target_emoji.id},
-        {"$set": {"removed_by": ctx.author.id,
-                  "removed_at": datetime.datetime.now(datetime.timezone.utc)}})
-
-    await ctx.send(embed=make_embed(
-        "🗑️ Emoji Removed",
-        f"Emoji `:{emoji_name}:` has been removed from this server.",
-        discord.Color.green()))
-
-
-@bot.command(name="renameemoji")
-async def renameemoji(ctx, emoji_input: str = None, *, new_name: str = None):
-    """Rename an existing emoji in this server.
-    Usage: .renameemoji <emoji> <new_name>"""
-    if not is_mod_check(ctx.author, ctx.guild.id):
-        return await ctx.send(embed=make_embed(
-            "❌ Access Denied", "You need mod permissions to rename emojis.", discord.Color.red()))
-
-    if not ctx.guild.me.guild_permissions.manage_emojis:
-        return await ctx.send(embed=make_embed(
-            "❌ Missing Permission",
-            "I need the **Manage Emojis and Stickers** permission.",
-            discord.Color.red()))
-
-    if not emoji_input or not new_name:
-        return await ctx.send(embed=make_embed(
-            "❌ Invalid Usage",
-            "**Usage:** `.renameemoji <emoji> <new_name>`\n"
-            "**Example:** `.renameemoji <:oldname:123456> coolname`",
-            discord.Color.red()))
-
-    emoji_id, _, _ = _parse_emoji_input(emoji_input)
-    target_emoji = None
-    if emoji_id:
-        target_emoji = discord.utils.get(ctx.guild.emojis, id=emoji_id)
-    if not target_emoji:
-        target_emoji = discord.utils.find(
-            lambda e: e.name.lower() == emoji_input.lstrip(":").rstrip(":").lower(),
-            ctx.guild.emojis)
-
-    if not target_emoji:
-        return await ctx.send(embed=make_embed(
-            "❌ Emoji Not Found",
-            f"Could not find emoji `{emoji_input}` in this server.",
-            discord.Color.red()))
-
-    existing_names = [e.name for e in ctx.guild.emojis if e.id != target_emoji.id]
-    safe_name = _safe_emoji_name(new_name.strip(), existing_names)
-    old_name = target_emoji.name
-
-    try:
-        await target_emoji.edit(name=safe_name, reason=f"Renamed by {ctx.author} via .renameemoji")
-    except discord.Forbidden:
-        return await ctx.send(embed=make_embed(
-            "❌ Permission Denied", "I can't rename that emoji.", discord.Color.red()))
-
-    await ctx.send(embed=make_embed(
-        "✏️ Emoji Renamed",
-        f"Renamed `:{old_name}:` → `:{safe_name}:`",
-        discord.Color.green()))
-
-
-@bot.command(name="listemoji")
-async def listemoji(ctx):
-    """List all custom emojis in this server.
-    Usage: .listemoji"""
-    emojis = ctx.guild.emojis
-    if not emojis:
-        return await ctx.send(embed=make_embed(
-            "<:bot_info:1569418584059281528> No Custom Emojis",
-            "This server has no custom emojis yet. Use `.addemoji` to add some!",
-            discord.Color.blurple()))
-
-    static = [e for e in emojis if not e.animated]
-    animated = [e for e in emojis if e.animated]
-    limit = ctx.guild.emoji_limit
-
-    desc = f"**Total:** {len(emojis)}/{limit * 2} slots used\n"
-    desc += f"**Static:** {len(static)}/{limit}  |  **Animated:** {len(animated)}/{limit}\n\n"
-
-    if static:
-        chunk = " ".join(str(e) for e in static[:40])
-        desc += f"**Static Emojis:**\n{chunk}\n\n"
-    if animated:
-        chunk = " ".join(str(e) for e in animated[:40])
-        desc += f"**Animated Emojis:**\n{chunk}"
-
-    if len(emojis) > 80:
-        desc += f"\n\n*...and {len(emojis) - 80} more (showing first 80)*"
-
-    await ctx.send(embed=make_embed(
-        f"😀 Emojis — {ctx.guild.name}", desc, discord.Color.blurple()))
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 #  TOS SYSTEM — .tos / .tosadd / .tosremove / .toslist / .tosedit
 # ══════════════════════════════════════════════════════════════════════════════
@@ -7032,53 +7214,23 @@ def _get_tos_entries(guild_id: int) -> list[dict]:
 
 
 def _build_tos_embed(guild: discord.Guild) -> discord.Embed:
-    """Build the main TOS panel embed matching the NoxStore/ElfMart layout."""
+    """Main TOS panel: General Rules, blue-dot bullets, divider line, category hint."""
     entries = _get_tos_entries(guild.id)
-
-    # ── Static body — matches the image exactly (NoxStore → Elf Mart) ──────────
     desc = (
         "**General Rules**\n"
-        "─────────────────────────────────────\n"
-        "<:dot:1569418634470883403> All **deals must be done inside official\n"
-        f"{SHOP_NAME} tickets** — any outside deal is **not our\n"
-        "responsibility and no warranty.**\n"
-        "<:dot:1569418634470883403> We reserve the **right to change this TOS\n"
-        "anytime.**\n"
-        "<:dot:1569418634470883403> If we are **unable to deliver your order** = full\n"
-        "refund will be issued.\n"
-        "<:dot:1569418634470883403> Replacement and refund claims are only\n"
-        "valid within **24 hours of product delivery.** Any\n"
-        "reports made after 24 hours will be rejected.\n"
-        "<:dot:1569418634470883403> We are **not responsible for revokes ,\n"
-        "disable  of any products** which doesnt have\n"
-        "revoke warranty\n"
-        f"**Buying From {SHOP_NAME}  = Accepts Our Tos**\n\n"
-        "<:bot_info:1569418584059281528> **Select a category below to view specific\n"
-        "TOS**"
-        if entries else
-        "**General Rules**\n"
-        "─────────────────────────────────────\n"
-        "<:dot:1569418634470883403> All **deals must be done inside official\n"
-        f"{SHOP_NAME} tickets** — any outside deal is **not our\n"
-        "responsibility and no warranty.**\n"
-        "<:dot:1569418634470883403> We reserve the **right to change this TOS\n"
-        "anytime.**\n"
-        "<:dot:1569418634470883403> If we are **unable to deliver your order** = full\n"
-        "refund will be issued.\n"
-        "<:dot:1569418634470883403> Replacement and refund claims are only\n"
-        "valid within **24 hours of product delivery.** Any\n"
-        "reports made after 24 hours will be rejected.\n"
-        "<:dot:1569418634470883403> We are **not responsible for revokes ,\n"
-        "disable  of any products** which doesnt have\n"
-        "revoke warranty\n"
-        f"**Buying From {SHOP_NAME}  = Accepts Our Tos**"
+        "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔹 All **deals must be done inside official {SHOP_NAME} tickets** — any outside deal is "
+        "**not our responsibility and no warranty.**\n"
+        "🔹 We reserve the **right to change this TOS anytime.**\n"
+        "🔹 If we are **unable to deliver your order** = full refund will be issued.\n"
+        "🔹 Replacement and refund claims are only valid within **24 hours of product delivery.** "
+        "Any reports made after 24 hours will be rejected.\n"
+        "🔹 We are **not responsible for revokes, disable of any products** which doesn't have revoke warranty.\n\n"
+        f"**Buying From {SHOP_NAME} = Accepts Our Tos**"
     )
-
-    e = discord.Embed(
-        title=f"<:rules1:1569433619053944933> {SHOP_NAME} — Terms of Service",
-        description=desc,
-        color=discord.Color.blurple())
-    return e
+    if entries:
+        desc += "\n\n➡️ **Select a category below to view specific TOS**"
+    return discord.Embed(title=f"📜 {SHOP_NAME} — Terms of Service", description=desc, color=discord.Color.blurple())
 
 
 class TOSDropdown(ui.Select):
@@ -7086,7 +7238,7 @@ class TOSDropdown(ui.Select):
         options = []
         for entry in entries[:25]:  # Discord max 25 options
             # emoji field is either a unicode emoji string or None
-            entry_emoji = entry.get("emoji") or None
+            entry_emoji = entry.get("emoji") or "📜"       # default icon (shown as your custom emoji)
             options.append(discord.SelectOption(
                 label=entry["subject"][:100],
                 value=entry["subject"][:100],
@@ -7107,7 +7259,7 @@ class TOSDropdown(ui.Select):
                 embed=make_embed("❌ Not Found", f"TOS section `{subject}` no longer exists.", discord.Color.red()),
                 ephemeral=True)
         e = discord.Embed(
-            title=f"<a:rules:1569433616071532589> {entry['subject']}",
+            title=f"📜 {entry['subject']}",
             description=entry["content"],
             color=discord.Color.blurple(),
             timestamp=datetime.datetime.now(datetime.timezone.utc))
@@ -7281,7 +7433,7 @@ async def tosadd(ctx, *, args: str = None):
     })
 
     await ctx.send(embed=make_embed(
-        "<:tick:1569433635717644318> TOS Section Added",
+        "✅ TOS Section Added",
         f"**Subject:** {subject}\n**Preview:** {content[:200]}{'...' if len(content) > 200 else ''}",
         discord.Color.green(),
         fields=[("📊 Total Sections", str(count + 1), True)]))
@@ -7400,7 +7552,7 @@ async def toslist(ctx):
     entries = _get_tos_entries(ctx.guild.id)
     if not entries:
         return await ctx.send(embed=make_embed(
-            "<a:rules:1569433616071532589> No TOS Sections",
+            "📜 No TOS Sections",
             "No TOS sections have been added yet.\n"
             "Use `.tosadd [Subject] [TOS Text]` to add the first one.",
             discord.Color.blurple()))
@@ -7410,7 +7562,7 @@ async def toslist(ctx):
         for i, e in enumerate(entries)
     ]
     await ctx.send(embed=make_embed(
-        f"<a:rules:1569433616071532589> TOS Sections — {len(entries)}/25",
+        f"📜 TOS Sections — {len(entries)}/25",
         "\n".join(lines),
         discord.Color.blurple(),
         fields=[
@@ -7424,39 +7576,6 @@ async def toslist(ctx):
 
 # ── .tosview ──────────────────────────────────────────────────────────────────
 
-@bot.command(name="tosview")
-async def tosview(ctx, *, args: str = None):
-    """View the full content of a specific TOS section.
-    Usage: .tosview [Subject]"""
-    if not args:
-        return await ctx.send(embed=make_embed(
-            "❌ Invalid Usage",
-            "**Usage:** `.tosview [Subject]`\n"
-            "**Example:** `.tosview [Privacy Policy]`\n"
-            "Use `.toslist` to see all subjects.",
-            discord.Color.red()))
-
-    matches = _re.findall(r"\[(.*?)\]", args, _re.DOTALL)
-    subject = matches[0].strip() if matches else args.strip()
-
-    entry = tos_col.find_one({"guild_id": ctx.guild.id, "subject": subject})
-    if not entry:
-        return await ctx.send(embed=make_embed(
-            "❌ Not Found",
-            f"No TOS section named **{subject}** found.\n"
-            "Use `.toslist` to view all sections.",
-            discord.Color.red()))
-
-    e = discord.Embed(
-        title=f"<a:rules:1569433616071532589> {entry['subject']}",
-        description=entry["content"],
-        color=discord.Color.blurple(),
-        timestamp=datetime.datetime.now(datetime.timezone.utc))
-    e.set_footer(text="Terms of Service")
-    await ctx.send(embed=e)
-
-
-
 
 # ── .tosorder ─────────────────────────────────────────────────────────────────
 
@@ -7466,7 +7585,7 @@ async def tosorder(ctx):
     entries = _get_tos_entries(ctx.guild.id)
     if not entries:
         return await ctx.send(embed=make_embed(
-            "<a:rules:1569433616071532589> No TOS Sections",
+            "📜 No TOS Sections",
             "No TOS sections have been added yet. Use `.tosadd` to add one.",
             discord.Color.blurple()))
 
@@ -7602,7 +7721,7 @@ async def tosemoji(ctx, *, args: str = None):
             {"guild_id": ctx.guild.id, "subject": subject},
             {"$set": {"emoji": None}})
         await ctx.send(embed=make_embed(
-            "<:tick:1569433635717644318> Emoji Removed",
+            "✅ Emoji Removed",
             f"Emoji cleared from **{subject}** in the TOS dropdown.",
             discord.Color.green()))
         return await _refresh_all_tos_panels(ctx.guild)
@@ -7630,7 +7749,7 @@ async def tosemoji(ctx, *, args: str = None):
         return await ctx.send(embed=make_embed(
             "❌ Invalid Emoji",
             "Please provide a valid emoji.\n"
-            "• Unicode emoji: `📋` `<:tick:1569433635717644318>` `⚠️`\n"
+            "• Unicode emoji: `📋` `✅` `⚠️`\n"
             "• Custom emoji from this server: `<:name:id>`\n"
             "• To clear: `[none]`",
             discord.Color.red()))
@@ -7729,7 +7848,7 @@ def member_has_customer_role(member: discord.Member, guild_id: int) -> bool:
 
 def _build_verification_embed(member_display: str, user_id: int, invoice: str,
                                status: str, color: discord.Color) -> discord.Embed:
-    embed = discord.Embed(title="<:tix:1569433640570720268> Customer Verification Request", color=color,
+    embed = discord.Embed(title="🎫 Customer Verification Request", color=color,
                            timestamp=datetime.datetime.now(datetime.timezone.utc))
     embed.add_field(name="Customer", value=member_display, inline=True)
     embed.add_field(name="User ID", value=str(user_id), inline=True)
@@ -7834,7 +7953,7 @@ class CustomerInvoiceModal(ui.Modal, title="SellAuth Invoice Verification"):
         )
         if pre_existing is not None:
             return await interaction.response.send_message(
-                "<a:bot_loading:1569418586680991776> You already have a pending invoice verification request. Please wait for a seller to review it.",
+                "⏳ You already have a pending invoice verification request. Please wait for a seller to review it.",
                 ephemeral=True)
 
         doc = customer_verifications_col.find_one({"guild_id": guild.id, "user_id": member.id, "status": "pending"})
@@ -7866,7 +7985,7 @@ class CustomerInvoiceModal(ui.Modal, title="SellAuth Invoice Verification"):
             {"$set": {"message_id": msg.id, "channel_id": msg.channel.id}})
 
         await interaction.response.send_message(
-            "<:tick:1569433635717644318> Your invoice has been submitted for review. You'll be notified once a seller processes it.",
+            "✅ Your invoice has been submitted for review. You'll be notified once a seller processes it.",
             ephemeral=True)
 
     async def on_error(self, interaction: discord.Interaction, error: Exception):
@@ -7908,7 +8027,7 @@ class CustomerVerificationView(ui.View):
     async def _already_processed(self, interaction: discord.Interaction):
         fresh = customer_verifications_col.find_one({"request_id": self.request_id})
         if fresh and fresh.get("status") == "processing":
-            msg = "<a:bot_loading:1569418586680991776> This request is currently being processed by another seller. Please wait a moment."
+            msg = "⏳ This request is currently being processed by another seller. Please wait a moment."
         else:
             msg = "❌ This request has already been processed."
         if interaction.response.is_done():
@@ -8007,7 +8126,7 @@ class CustomerVerificationView(ui.View):
                       "processed_by_name": str(interaction.user), "processed_at": now},
              "$unset": {"processing_by": ""}})
 
-        status_text = f"<:tick:1569433635717644318> Approved by {interaction.user.mention}"
+        status_text = f"✅ Approved by {interaction.user.mention}"
         embed = _build_verification_embed(f"<@{claimed['user_id']}>", claimed["user_id"],
                                            claimed.get("invoice", ""), status_text, discord.Color.green())
         try:
@@ -8018,7 +8137,7 @@ class CustomerVerificationView(ui.View):
         await _send_customer_audit_log(guild, "Approved", claimed, interaction.user, now, request_id)
 
         try:
-            await member.send("<:tick:1569433635717644318> Your invoice has been approved! You have been given the Customer role.")
+            await member.send("✅ Your invoice has been approved! You have been given the Customer role.")
         except Exception:
             pass
 
@@ -8042,7 +8161,7 @@ async def handle_customer_panel_enter_invoice(interaction: discord.Interaction):
         {"guild_id": guild.id, "user_id": interaction.user.id, "status": {"$in": ["pending", "processing"]}})
     if existing_pending:
         return await interaction.response.send_message(
-            "<a:bot_loading:1569418586680991776> You already have a pending invoice verification request. Please wait for a seller to review it.",
+            "⏳ You already have a pending invoice verification request. Please wait for a seller to review it.",
             ephemeral=True)
 
     await interaction.response.send_modal(CustomerInvoiceModal())
@@ -8147,25 +8266,25 @@ async def customerconfig(inter: discord.Interaction, action: app_commands.Choice
         if role is None:
             return await inter.response.send_message("❌ Please provide a role for this action.", ephemeral=True)
         set_config(guild_id, "customer_role", role.id)
-        return await inter.response.send_message(f"<:tick:1569433635717644318> Customer role set to {role.mention}.", ephemeral=True)
+        return await inter.response.send_message(f"✅ Customer role set to {role.mention}.", ephemeral=True)
 
     if act == "set_verify_channel":
         if channel is None:
             return await inter.response.send_message("❌ Please provide a text channel for this action.", ephemeral=True)
         set_config(guild_id, "customer_verify_channel", channel.id)
-        return await inter.response.send_message(f"<:tick:1569433635717644318> Verification channel set to {channel.mention}.", ephemeral=True)
+        return await inter.response.send_message(f"✅ Verification channel set to {channel.mention}.", ephemeral=True)
 
     if act == "set_seller_role":
         if role is None:
             return await inter.response.send_message("❌ Please provide a role for this action.", ephemeral=True)
         config_col.update_one({"guild_id": guild_id}, {"$addToSet": {"customer_seller_roles": role.id}}, upsert=True)
-        return await inter.response.send_message(f"<:tick:1569433635717644318> {role.mention} added as an authorized seller role.", ephemeral=True)
+        return await inter.response.send_message(f"✅ {role.mention} added as an authorized seller role.", ephemeral=True)
 
     if act == "set_log_channel":
         if channel is None:
             return await inter.response.send_message("❌ Please provide a text channel for this action.", ephemeral=True)
         set_config(guild_id, "customer_verify_log_channel", channel.id)
-        return await inter.response.send_message(f"<:tick:1569433635717644318> Audit log channel set to {channel.mention}.", ephemeral=True)
+        return await inter.response.send_message(f"✅ Audit log channel set to {channel.mention}.", ephemeral=True)
 
     if act == "view":
         cfg = get_customer_config(guild_id)
@@ -8189,7 +8308,7 @@ async def customerconfig(inter: discord.Interaction, action: app_commands.Choice
         config_col.update_one({"guild_id": guild_id}, {"$unset": {
             "customer_role": "", "customer_verify_channel": "",
             "customer_seller_roles": "", "customer_verify_log_channel": ""}})
-        return await inter.response.send_message("<:tick:1569433635717644318> Customer verification configuration has been reset.", ephemeral=True)
+        return await inter.response.send_message("✅ Customer verification configuration has been reset.", ephemeral=True)
 
 
 # ── Guild-scoped registration for the remaining custom slash command ──────────
@@ -8218,10 +8337,6 @@ async def register_customer_panel_guild_commands(guild: discord.Guild):
 
 
 app = Flask("")
-
-@app.route("/")
-def home():
-    return "<:tick:1569433635717644318> Bot is running 24/7"
 
 @app.route("/sellauth-webhook", methods=["POST"])
 def sellauth_webhook():
@@ -8285,7 +8400,7 @@ def sellauth_webhook():
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", 8080)))
 
-threading.Thread(target=run_flask, daemon=True).start()
+# (the web server is started below, after the website pages are registered)
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  RUN
@@ -8301,19 +8416,19 @@ products_col = mod_db["shop_products"]     # price list items (one doc per produ
 shop_orders_col   = mod_db["shop_orders"]       # tracked orders
 counters_col = mod_db["shop_counters"]     # per-guild order number counter
 
-_X_ARROW  = "<a:ARROW_2:1569418515943784618>"
-_X_CART   = "<:cart:1569418599381340360>"
-_X_BOX    = "<:blue_box:1569418546851877015>"
-_X_TICK   = "<:tick:1569433635717644318>"
-_X_BOLT   = "<a:65023lightning:1569418512831619187>"
-_X_VERIFY = "<a:blueverify:1569418575574212860>"
-_X_LOAD   = "<a:bot_loading:1569418586680991776>"
-_X_GREEN  = "<a:Green_dot1:1569418525599080598>"
-_X_NOTE   = "<a:fusionnote:1569418670982037737>"
-_X_USER   = "<:user:1569433647906295818>"
-_X_CASH   = "<:cash:1569418614069665812>"
-_X_TIME   = "<:time:1569433638205005975>"
-_X_DOT    = "<:dot:1569418634470883403>"
+_X_ARROW  = "➡️"
+_X_CART   = "🛒"
+_X_BOX    = "🔹"
+_X_TICK   = "✅"
+_X_BOLT   = "⚡"
+_X_VERIFY = "☑️"
+_X_LOAD   = "⏳"
+_X_GREEN  = "🟢"
+_X_NOTE   = "📝"
+_X_USER   = "👤"
+_X_CASH   = "💵"
+_X_TIME   = "⏰"
+_X_DOT    = "•"
 _BLURPLE  = discord.Color.from_rgb(88, 101, 242)
 
 
@@ -8335,11 +8450,6 @@ def _stock_label(stock) -> str:
     if stock <= 0:
         return "🔴 Out of Stock"
     return f"{_X_GREEN} {stock} in stock"
-
-
-
-
-
 
 
 @bot.command(name="addproduct")
@@ -8420,196 +8530,6 @@ async def _dm_order_update(buyer: discord.abc.User, order: dict, headline: str) 
         return False
 
 
-@bot.command(name="neworder")
-async def neworder_cmd(ctx, buyer: discord.Member = None, *, args: str = None):
-    """.neworder @buyer <product> | <price> | [payment]"""
-    if ctx.guild is None or not _shop_staff(ctx.author):
-        return await ctx.send("❌ Only staff can use this command.")
-    product, price, payment, _ = _parse_pipe(args, 4)
-    if buyer is None or not product or not price:
-        return await ctx.send(
-            "❌ Usage: `.neworder @buyer <product> | <price> | [payment]`\n"
-            "Example: `.neworder @user Gemini AI 12m | 0.80€ | LTC`")
-    order = {
-        "guild_id": ctx.guild.id, "order_no": _next_order_no(ctx.guild.id),
-        "buyer_id": buyer.id, "seller_id": ctx.author.id,
-        "product": product, "price": price, "payment": payment,
-        "status": "processing", "created": discord.utils.utcnow(),
-    }
-    shop_orders_col.insert_one(order)
-    sent = await _dm_order_update(buyer, order, f"{_X_CART} Thanks for your order at **{SHOP_NAME}**!")
-    await ctx.send(embed=_build_order_embed(order))
-    if not sent:
-        await ctx.send("ℹ️ Couldn't DM the buyer (DMs closed) — they can use `.track "
-                       f"{order['order_no']}` in the server.")
-
-
-@bot.command(name="orderstatus")
-async def orderstatus_cmd(ctx, order_no: str = None, status: str = None):
-    """.orderstatus <no> <processing|paid|delivered|refunded|cancelled>"""
-    if ctx.guild is None or not _shop_staff(ctx.author):
-        return await ctx.send("❌ Only staff can use this command.")
-    if not order_no or not status or not order_no.lstrip("#").isdigit() or status.lower() not in _ORDER_STATUSES:
-        return await ctx.send("❌ Usage: `.orderstatus <no> <processing|paid|delivered|refunded|cancelled>`")
-    no = int(order_no.lstrip("#"))
-    status = status.lower()
-    order = shop_orders_col.find_one_and_update(
-        {"guild_id": ctx.guild.id, "order_no": no},
-        {"$set": {"status": status, "updated": discord.utils.utcnow()}},
-        return_document=__import__("pymongo").ReturnDocument.AFTER)
-    if not order:
-        return await ctx.send(f"❌ Order #{no:04d} not found.")
-    if status == "delivered":
-        _queue_followup_for_order(order)
-    headline = {"delivered": f"{_X_VERIFY} Your order was **delivered**! Please leave a vouch.",
-                "refunded": "💸 Your order was **refunded**.",
-                "cancelled": "❌ Your order was **cancelled**."}.get(
-                    status, f"{_X_BOLT} Your order status was updated.")
-    buyer = ctx.guild.get_member(order["buyer_id"])
-    sent = await _dm_order_update(buyer, order, headline) if buyer else False
-    await ctx.send(embed=_build_order_embed(order))
-    if not sent:
-        await ctx.send("ℹ️ Couldn't DM the buyer about this update.")
-
-
-@bot.command(name="track")
-async def track_cmd(ctx, order_no: str = None):
-    """.track <order number>"""
-    if ctx.guild is None:
-        return await ctx.send("❌ Use this command in the server.")
-    if not order_no or not order_no.lstrip("#").isdigit():
-        return await ctx.send("❌ Usage: `.track <order number>`  e.g. `.track 12`")
-    no = int(order_no.lstrip("#"))
-    order = shop_orders_col.find_one({"guild_id": ctx.guild.id, "order_no": no})
-    if not order or (order["buyer_id"] != ctx.author.id and not _shop_staff(ctx.author)):
-        return await ctx.send("❌ No order with that number found for you.")
-    await ctx.send(embed=_build_order_embed(order))
-
-
-@bot.command(name="myorders")
-async def myorders_cmd(ctx):
-    """.myorders — your last 10 orders."""
-    if ctx.guild is None:
-        return await ctx.send("❌ Use this command in the server.")
-    docs = list(shop_orders_col.find({"guild_id": ctx.guild.id, "buyer_id": ctx.author.id})
-                .sort("order_no", -1).limit(10))
-    if not docs:
-        return await ctx.send("ℹ️ You don't have any tracked orders yet.")
-    icon = {"processing": _X_LOAD, "paid": _X_LOAD, "delivered": _X_TICK,
-            "refunded": "💸", "cancelled": "❌"}
-    lines = [f"{icon.get(d['status'], _X_LOAD)} **#{d['order_no']:04d}** {_X_ARROW} {d['product']} • `{d['price']}` • {d['status'].title()}"
-             for d in docs]
-    embed = discord.Embed(title=f"{_X_CART} Your Orders", description="\n".join(lines), color=_BLURPLE)
-    embed.set_footer(text=f"{SHOP_NAME} • Use .track <no> for details")
-    await ctx.send(embed=embed)
-
-
-# ── Fun commands ──────────────────────────────────────────────────────────────
-@bot.command(name="coinflip", aliases=["flip"])
-async def coinflip_cmd(ctx):
-    side = _random.choice(["Heads", "Tails"])
-    await ctx.send(embed=make_embed("🪙 Coin Flip", f"{_X_ARROW} It landed on **{side}**!", color=_BLURPLE))
-
-
-@bot.command(name="dice", aliases=["roll"])
-async def dice_cmd(ctx, sides: int = 6):
-    sides = max(2, min(sides, 1000))
-    await ctx.send(embed=make_embed("🎲 Dice Roll", f"{_X_ARROW} You rolled **{_random.randint(1, sides)}** (d{sides})",
-                                    color=_BLURPLE))
-
-
-_EIGHTBALL = ["Yes, definitely.", "It is certain.", "Most likely.", "Looks good.", "Ask again later.",
-              "Better not tell you now.", "Cannot predict right now.", "Don't count on it.",
-              "My sources say no.", "Very doubtful.", "Without a doubt.", "Signs point to yes."]
-
-@bot.command(name="8ball", aliases=["eightball"])
-async def eightball_cmd(ctx, *, question: str = None):
-    if not question:
-        return await ctx.send("❌ Usage: `.8ball <your question>`")
-    await ctx.send(embed=make_embed("🎱 Magic 8-Ball",
-                                    f"**Q:** {question[:200]}\n{_X_ARROW} **{_random.choice(_EIGHTBALL)}**",
-                                    color=_BLURPLE))
-
-
-@bot.command(name="choose")
-async def choose_cmd(ctx, *, options: str = None):
-    """.choose a | b | c"""
-    opts = [o.strip() for o in (options or "").split("|") if o.strip()]
-    if len(opts) < 2:
-        return await ctx.send("❌ Usage: `.choose option one | option two | option three`")
-    await ctx.send(embed=make_embed("🤔 I choose…", f"{_X_ARROW} **{_random.choice(opts)}**", color=_BLURPLE))
-
-
-class RPSView(ui.View):
-    _ICON = {"rock": "🪨", "paper": "📄", "scissors": "✂️"}
-    _BEATS = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
-
-    def __init__(self, player_id: int):
-        super().__init__(timeout=60)
-        self.player_id = player_id
-
-    async def _play(self, interaction: discord.Interaction, pick: str):
-        if interaction.user.id != self.player_id:
-            return await interaction.response.send_message(
-                "❌ This isn't your game — start your own with `.rps`.", ephemeral=True)
-        mine = _random.choice(list(self._ICON))
-        if pick == mine:
-            result = "🤝 It's a tie!"
-        elif self._BEATS[pick] == mine:
-            result = "🎉 You win!"
-        else:
-            result = "💀 You lose!"
-        for child in self.children:
-            child.disabled = True
-        embed = make_embed("✊ Rock Paper Scissors",
-                           f"You: {self._ICON[pick]} **{pick.title()}**\n"
-                           f"Me: {self._ICON[mine]} **{mine.title()}**\n\n**{result}**",
-                           color=_BLURPLE)
-        await interaction.response.edit_message(embed=embed, view=self)
-        self.stop()
-
-    @ui.button(label="Rock", emoji="🪨", style=discord.ButtonStyle.secondary)
-    async def rock(self, interaction: discord.Interaction, button: ui.Button):
-        await self._play(interaction, "rock")
-
-    @ui.button(label="Paper", emoji="📄", style=discord.ButtonStyle.secondary)
-    async def paper(self, interaction: discord.Interaction, button: ui.Button):
-        await self._play(interaction, "paper")
-
-    @ui.button(label="Scissors", emoji="✂️", style=discord.ButtonStyle.secondary)
-    async def scissors(self, interaction: discord.Interaction, button: ui.Button):
-        await self._play(interaction, "scissors")
-
-
-@bot.command(name="rps")
-async def rps_cmd(ctx):
-    await ctx.send(embed=make_embed("✊ Rock Paper Scissors", f"{_X_ARROW} Pick your move below!", color=_BLURPLE),
-                   view=RPSView(ctx.author.id))
-
-
-_SLOTS_LAST: dict = {}
-
-@bot.command(name="slots")
-async def slots_cmd(ctx):
-    now = time.time()
-    if now - _SLOTS_LAST.get(ctx.author.id, 0) < 6:
-        return await ctx.send("⏳ Slow down — try again in a few seconds.")
-    _SLOTS_LAST[ctx.author.id] = now
-    reels = ["🍒", "🍋", "🔔", "⭐", "💎", "7️⃣"]
-    final = [_random.choice(reels) for _ in range(3)]
-    shown = ["🎰", "🎰", "🎰"]
-    msg = await ctx.send(embed=make_embed("🎰 Slots", f"{' | '.join(shown)}\n\n{_X_LOAD} Spinning…", color=_BLURPLE))
-    for i in range(3):
-        await asyncio.sleep(0.8)
-        shown[i] = final[i]
-        tail = f"{_X_LOAD} Spinning…" if i < 2 else ""
-        await msg.edit(embed=make_embed("🎰 Slots", f"{' | '.join(shown)}\n\n{tail}", color=_BLURPLE))
-    unique = len(set(final))
-    result = ("🎉 **JACKPOT!** Three of a kind!" if unique == 1
-              else "✨ Nice — two match!" if unique == 2 else "😔 No luck — try again!")
-    await msg.edit(embed=make_embed("🎰 Slots", f"{' | '.join(final)}\n\n**{result}**", color=_BLURPLE))
-
-
 # ── About card ────────────────────────────────────────────────────────────────
 @bot.command(name="about", aliases=["botinfo"])
 async def about_cmd(ctx):
@@ -8631,7 +8551,7 @@ async def about_cmd(ctx):
         f"{_X_ARROW} **Members:** {members}\n"
         f"{_X_ARROW} **Ping:** {ping} ms\n"
         f"{_X_ARROW} **Uptime:** {days}d {hours}h {mins}m\n\n"
-        f"-# {_X_DOT} `.help` • `.shop` • `.track` • `.vouch`"))
+        f"-# {_X_DOT} `.help` • `.shop` • `/vouch`"))
     if SERVER_INVITE_LINK:
         row = ui.ActionRow()
         row.add_item(ui.Button(label="Join Server", emoji="🔗",
@@ -8643,7 +8563,7 @@ async def about_cmd(ctx):
 
 
 # ── Leaderboards ──────────────────────────────────────────────────────────────
-_X_BOOST = "<a:Boosters:1569418520687808533>"
+_X_BOOST = "🚀"
 _MEDALS = ["🥇", "🥈", "🥉"]
 
 def _lb_counts(guild_id: int, field: str) -> list:
@@ -8679,8 +8599,6 @@ def _build_lb_embed(guild: discord.Guild, kind: str) -> discord.Embed:
             word = "order" if n == 1 else "orders"
             lines.append(f"{rank} <@{uid}> {_X_ARROW} **{n}** {word}")
         embed.description = "\n".join(lines)
-    if PANEL_LOGO_URL:
-        embed.set_thumbnail(url=PANEL_LOGO_URL)
     embed.set_footer(text=f"{SHOP_NAME} • Based on completed orders")
     embed.timestamp = discord.utils.utcnow()
     return embed
@@ -8852,21 +8770,21 @@ class LeaveVouchView(ui.View):
 # ══════════════════════════════════════════════════════════════════════════════
 promo_cards_col  = mod_db["promo_cards"]    # message_id -> promo details (buttons survive restarts)
 restock_subs_col = mod_db["restock_subs"]   # people who tapped "Notify Me" for a product
-_X_FIRE = "<a:blue_fire:1569418551742308503>"
+_X_FIRE = "🔥"
 
 def _num(s):
     m = _re.search(r"\d+(?:[.,]\d+)?", str(s or ""))
     return float(m.group().replace(",", ".")) if m else None
 
 def _stock_text(n) -> str:
-    """One readable stock line: colour squares + the number (e.g. 🟩🟩🟩⬛⬛ **5 left**)."""
+    """Short stock line with a small status dot: 🟢 **5 left** · 🟠 **2 left** · 🔴 **Sold out**."""
     if n is None:
         return "♾️ **Unlimited**"
     if n <= 0:
-        return "🟥⬛⬛⬛⬛ **Sold out**"
-    filled = max(1, min(5, (min(n, 10) + 1) // 2))
-    square = "🟩" if n >= 4 else "🟧"
-    return square * filled + "⬛" * (5 - filled) + f"  **{n} left**" + ("  ·  Low stock" if n <= 3 else "")
+        return "🔴 **Sold out**"
+    if n <= 3:
+        return f"🟠 **{n} left** · Low stock"
+    return f"🟢 **{n} left**"
 
 def _stock_status(n) -> str:
     if n is None or n >= 4:
@@ -8998,10 +8916,6 @@ async def _product_autocomplete(interaction: discord.Interaction, current: str):
     except Exception:
         names = []
     return [app_commands.Choice(name=n[:100], value=n[:100]) for n in names]
-
-
-
-
 
 
 @bot.command(name="restock")
@@ -9151,6 +9065,40 @@ async def _transcript_before_delete(channel: discord.TextChannel, owner_id=None)
         pass
 
 
+# ── Auto close: closing a ticket saves the transcript and deletes the channel by itself ──────────
+TICKET_AUTO_DELETE_SECONDS = int(os.getenv("TICKET_AUTO_DELETE_SECONDS", "10"))   # 0 = turn auto-delete off
+_AUTO_DELETE_TASKS: dict = {}
+
+def _cancel_auto_delete(channel_id: int) -> bool:
+    task = _AUTO_DELETE_TASKS.pop(channel_id, None)
+    if task and not task.done():
+        task.cancel()
+        return True
+    return False
+
+def _auto_finish_ticket(channel: discord.TextChannel):
+    """After a ticket is closed: wait a few seconds, save the transcript, clean the database, delete the channel."""
+    if TICKET_AUTO_DELETE_SECONDS <= 0 or channel.id in _AUTO_DELETE_TASKS:
+        return
+    async def _run():
+        try:
+            await asyncio.sleep(TICKET_AUTO_DELETE_SECONDS)
+            t = tickets_col.find_one({"channel_id": channel.id})
+            await _transcript_before_delete(channel, t["owner_id"] if t else None)
+            tickets_col.delete_one({"channel_id": channel.id})
+            deals_col.delete_one({"channel_id": channel.id})
+            panels_col.delete_one({"channel_id": channel.id})
+            active_deals.pop(channel.id, None)
+            await channel.delete(reason="Ticket closed — transcript saved, auto delete")
+        except asyncio.CancelledError:
+            raise
+        except Exception as ex:
+            print(f"⚠️ Auto delete failed for #{getattr(channel, 'name', channel.id)}: {type(ex).__name__}: {ex}")
+        finally:
+            _AUTO_DELETE_TASKS.pop(channel.id, None)
+    _AUTO_DELETE_TASKS[channel.id] = asyncio.create_task(_run())
+
+
 # Safety net: any other code path that deletes a ticket channel also saves a transcript first.
 _orig_text_channel_delete = discord.TextChannel.delete
 async def _delete_with_transcript(self, *, reason=None):
@@ -9170,7 +9118,7 @@ discord.TextChannel.delete = _delete_with_transcript
 import hashlib as _hashlib
 from collections import Counter as _Counter
 
-_X_STATUS = "<:statusup:1569433630726430872>"
+_X_STATUS = "📈"
 coupons_col   = mod_db["coupons"]
 blacklist_col = mod_db["blacklist"]
 
@@ -9214,8 +9162,6 @@ def _build_board_embed(guild: discord.Guild) -> discord.Embed:
             lines.append(f"{dot} **{d['name']}** {_X_ARROW} `{d['price']}` • {txt}")
         text = "\n".join(lines)
         embed.description = text if len(text) <= 4000 else text[:3990] + "\n…"
-    if PANEL_LOGO_URL:
-        embed.set_thumbnail(url=PANEL_LOGO_URL)
     embed.set_footer(text=f"{SHOP_NAME} • Updates automatically")
     embed.timestamp = discord.utils.utcnow()
     return embed
@@ -9356,9 +9302,6 @@ async def sp_card(inter: discord.Interaction, name: str, channel: discord.TextCh
 # ── /store order … ────────────────────────────────────────────────────────────
 
 
-
-
-
 # ── /store coupon … ───────────────────────────────────────────────────────────
 def _coupon_state(doc) -> str:
     if not doc:
@@ -9413,8 +9356,6 @@ async def sc_list(inter: discord.Interaction):
     await inter.response.send_message(embed=make_embed(f"{_X_CASH} Coupons", "\n".join(lines), color=_BLURPLE), ephemeral=True)
 
 
-
-
 # ── /store blacklist … ────────────────────────────────────────────────────────
 @store_black.command(name="add", description="Add a scammer to the blacklist")
 @app_commands.describe(user="The user (or paste their ID)", reason="Why they're listed")
@@ -9433,8 +9374,6 @@ async def sb_remove(inter: discord.Interaction, user: discord.User):
     res = blacklist_col.delete_one({"guild_id": inter.guild.id, "user_id": user.id})
     await inter.response.send_message(f"{_X_TICK} Removed **{user}**." if res.deleted_count else "❌ They aren't on the blacklist.",
                                       ephemeral=not res.deleted_count)
-
-
 
 
 # ── /store loyalty … ──────────────────────────────────────────────────────────
@@ -9461,8 +9400,6 @@ async def sl_remove(inter: discord.Interaction, role: discord.Role):
     tiers = [t for t in (get_config(inter.guild.id).get("loyalty") or []) if t["role_id"] != role.id]
     set_config(inter.guild.id, "loyalty", tiers)
     await inter.response.send_message(f"{_X_TICK} Tier {role.mention} removed.", allowed_mentions=discord.AllowedMentions.none())
-
-
 
 
 # ── /store (direct commands) ──────────────────────────────────────────────────
@@ -9537,8 +9474,6 @@ async def _set_shop_state(inter: discord.Interaction, is_open: bool, message):
         description=(message or ("Tickets are being answered — come on in!" if is_open
                                  else "We're away right now. Open a ticket anyway and we'll reply as soon as we're back.")) + note,
         color=discord.Color.green() if is_open else discord.Color.red())
-    if PANEL_LOGO_URL:
-        embed.set_thumbnail(url=PANEL_LOGO_URL)
     embed.set_footer(text=f"{SHOP_NAME} • Status")
     embed.timestamp = discord.utils.utcnow()
     await inter.response.send_message(embed=embed)
@@ -9596,7 +9531,7 @@ def _about_view(guild) -> ui.LayoutView:
     ping = round(bot.latency * 1000) if bot.latency == bot.latency else 0
     container.add_item(ui.TextDisplay(
         f"{_X_ARROW} **Members:** {guild.member_count}\n{_X_ARROW} **Ping:** {ping} ms\n"
-        f"{_X_ARROW} **Uptime:** {days}d {hours}h {mins}m\n\n-# {_X_DOT} `/store` • `/suggest` • `/fun` • `.help`"))
+        f"{_X_ARROW} **Uptime:** {days}d {hours}h {mins}m\n\n-# {_X_DOT} `/store` • `/suggest` • `.help`"))
     if SERVER_INVITE_LINK:
         row = ui.ActionRow()
         row.add_item(ui.Button(label="Join Server", emoji="🔗", style=discord.ButtonStyle.link, url=SERVER_INVITE_LINK))
@@ -9632,7 +9567,6 @@ async def _blacklist_join_alert(member: discord.Member):
 # ══════════════════════════════════════════════════════════════════════════════
 #  /server  — logs, auto-mod, role menus, suggestion box
 #  /suggest — members post ideas        /tickettools — auto-close, ratings, stats
-#  /fun     — games
 # ══════════════════════════════════════════════════════════════════════════════
 suggestions_col = mod_db["suggestions"]
 
@@ -10083,57 +10017,6 @@ async def ticket_watch():
             print(f"⚠️ ticket_watch error: {type(e).__name__}: {e}")
 
 
-# ── /fun ──────────────────────────────────────────────────────────────────────
-fun_group = app_commands.Group(name="fun", description="Games and fun commands")
-
-@fun_group.command(name="coinflip", description="Flip a coin")
-async def fun_coin(inter: discord.Interaction):
-    await inter.response.send_message(embed=make_embed("🪙 Coin Flip", f"{_X_ARROW} It landed on **{_random.choice(['Heads', 'Tails'])}**!", color=_BLURPLE))
-
-@fun_group.command(name="dice", description="Roll a dice")
-@app_commands.describe(sides="Number of sides (default 6)")
-async def fun_dice(inter: discord.Interaction, sides: app_commands.Range[int, 2, 1000] = 6):
-    await inter.response.send_message(embed=make_embed("🎲 Dice Roll", f"{_X_ARROW} You rolled **{_random.randint(1, sides)}** (d{sides})", color=_BLURPLE))
-
-@fun_group.command(name="eightball", description="Ask the magic 8-ball")
-@app_commands.describe(question="Your yes/no question")
-async def fun_8ball(inter: discord.Interaction, question: str):
-    await inter.response.send_message(embed=make_embed("🎱 Magic 8-Ball", f"**Q:** {question[:200]}\n{_X_ARROW} **{_random.choice(_EIGHTBALL)}**", color=_BLURPLE))
-
-@fun_group.command(name="choose", description="Let the bot pick one option")
-@app_commands.describe(options="Options separated by |, e.g. pizza | burger | sushi")
-async def fun_choose(inter: discord.Interaction, options: str):
-    opts = [o.strip() for o in options.split("|") if o.strip()]
-    if len(opts) < 2:
-        return await inter.response.send_message("❌ Give at least two options separated by `|`.", ephemeral=True)
-    await inter.response.send_message(embed=make_embed("🤔 I choose…", f"{_X_ARROW} **{_random.choice(opts)}**", color=_BLURPLE))
-
-@fun_group.command(name="rps", description="Play rock paper scissors")
-async def fun_rps(inter: discord.Interaction):
-    await inter.response.send_message(embed=make_embed("✊ Rock Paper Scissors", f"{_X_ARROW} Pick your move below!", color=_BLURPLE),
-                                      view=RPSView(inter.user.id))
-
-@fun_group.command(name="slots", description="Spin the slot machine")
-async def fun_slots(inter: discord.Interaction):
-    now = time.time()
-    if now - _SLOTS_LAST.get(inter.user.id, 0) < 6:
-        return await inter.response.send_message("⏳ Slow down — try again in a few seconds.", ephemeral=True)
-    _SLOTS_LAST[inter.user.id] = now
-    reels = ["🍒", "🍋", "🔔", "⭐", "💎", "7️⃣"]
-    final = [_random.choice(reels) for _ in range(3)]
-    shown = ["🎰", "🎰", "🎰"]
-    await inter.response.send_message(embed=make_embed("🎰 Slots", f"{' | '.join(shown)}\n\n{_X_LOAD} Spinning…", color=_BLURPLE))
-    for i in range(3):
-        await asyncio.sleep(0.8)
-        shown[i] = final[i]
-        tail = f"{_X_LOAD} Spinning…" if i < 2 else ""
-        await inter.edit_original_response(embed=make_embed("🎰 Slots", f"{' | '.join(shown)}\n\n{tail}", color=_BLURPLE))
-    unique = len(set(final))
-    result = "🎉 **JACKPOT!** Three of a kind!" if unique == 1 else ("✨ Nice — two match!" if unique == 2 else "😔 No luck — try again!")
-    await inter.edit_original_response(embed=make_embed("🎰 Slots", f"{' | '.join(final)}\n\n**{result}**", color=_BLURPLE))
-
-bot.tree.add_command(fun_group)
-
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  OPS & GROWTH — error alerts, backups, scheduled sales, referrals, invite tracker,
@@ -10507,8 +10390,6 @@ async def _inv_track(member: discord.Member):
         pass
 
 
-
-
 # ── Staff leaderboard ─────────────────────────────────────────────────────────
 @tt_group.command(name="staff", description="Staff leaderboard: tickets handled and average rating")
 async def tt_staff(inter: discord.Interaction):
@@ -10734,15 +10615,31 @@ async def sv_inv_top(inter: discord.Interaction, member: discord.Member = None):
 # ── Suggestions: button panel, form, /suggest, .suggest, staff decisions ──────
 _SUGGEST_LAST: dict = {}
 
+def _vote_bar(up: int, down: int, n: int = 10) -> str:
+    total = up + down
+    if not total:
+        return "⬛" * n
+    g = round(up / total * n)
+    return "🟩" * g + "🟥" * (n - g)
+
 def _build_suggestion_embed(doc: dict) -> discord.Embed:
     status = doc.get("status", "open")
     color = {"approved": discord.Color.green(), "denied": discord.Color.red(), "considering": discord.Color.orange()}.get(status, _BLURPLE)
     label = {"approved": " — ✅ Approved", "denied": " — ❌ Denied", "considering": " — 🤔 Being considered"}.get(status, "")
-    e = discord.Embed(title=f"💡 Suggestion #{doc['no']}{label}", description=doc["text"], color=color)
+    status_text = {"approved": "✅ Approved", "denied": "❌ Denied", "considering": "🤔 Under review"}.get(status, "🟢 Open for voting")
+    up, down = len(doc.get("up", [])), len(doc.get("down", []))
+    total = up + down
+    pct = lambda n: round(n / total * 100) if total else 0
+    quote = "\n".join(f"> {line}" for line in str(doc["text"]).split("\n"))
+    e = discord.Embed(title=f"💡 Suggestion #{doc['no']}{label}", description=quote, color=color)
     e.set_author(name=doc.get("author_name", "Member"), icon_url=doc.get("avatar"))
-    e.add_field(name="Votes", value=f"👍 **{len(doc.get('up', []))}**   •   👎 **{len(doc.get('down', []))}**")
+    if doc.get("avatar"):
+        e.set_thumbnail(url=doc["avatar"])
+    e.add_field(name="📊 Votes", value=f"{_vote_bar(up, down)}\n👍 **{up}** ({pct(up)}%)  •  👎 **{down}** ({pct(down)}%)", inline=False)
+    e.add_field(name="📌 Status", value=status_text, inline=True)
+    e.add_field(name="🗳️ Total votes", value=f"**{total}**", inline=True)
     if doc.get("reason"):
-        e.add_field(name="Staff reply", value=str(doc["reason"])[:500], inline=False)
+        e.add_field(name="💬 Staff reply", value=str(doc["reason"])[:500], inline=False)
     e.set_footer(text=f"{SHOP_NAME} • Vote with the buttons")
     return e
 
@@ -10813,8 +10710,6 @@ async def sv_sugg_panel(inter: discord.Interaction, channel: discord.TextChannel
     ch = channel or inter.channel
     embed = discord.Embed(description=(f"# 💡 Got an idea?\n{_X_ARROW} Tap the button below\n{_X_ARROW} Type your suggestion\n"
                                        f"{_X_ARROW} Everyone can vote on it!\n\n-# You can also type `/suggest` anywhere."), color=_BLURPLE)
-    if PANEL_LOGO_URL:
-        embed.set_thumbnail(url=PANEL_LOGO_URL)
     embed.set_footer(text=f"{SHOP_NAME} • Suggestion box")
     try:
         await ch.send(embed=embed, view=SuggestPanelView())
@@ -10864,8 +10759,6 @@ def _stock_dot_status(st):
     return _X_GREEN, "In stock"
 
 
-
-
 # ── /store product add: price + stock + both pictures in ONE command ──────────
 
 def _is_ok_image(att) -> bool:
@@ -10895,9 +10788,141 @@ def _channel_url(guild: discord.Guild, channel_id) -> str | None:
         return None
 
 
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WELCOME v2 — generated banner image + Components-V2 card + link buttons
+#  (needs Pillow; if anything fails the old embed welcome is used instead)
+# ══════════════════════════════════════════════════════════════════════════════
+_W_FONT_BOLD = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf", "arialbd.ttf"]
+_W_FONT_REG = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+               "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "DejaVuSans.ttf", "arial.ttf"]
+
+def _wfont(size, bold=True):
+    from PIL import ImageFont
+    for path in (_W_FONT_BOLD if bold else _W_FONT_REG):
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            continue
+    try:
+        return ImageFont.load_default(size=size)      # Pillow >= 10.1 (built-in scalable font)
+    except TypeError:
+        return ImageFont.load_default()
+
+def _wspaced(d, xy, text, font, fill, spacing=3):
+    x, y = xy
+    for ch in text:
+        d.text((x, y), ch, font=font, fill=fill)
+        x += d.textlength(ch, font=font) + spacing
+
+def _wspaced_w(d, text, font, spacing=3):
+    return sum(d.textlength(c, font=font) + spacing for c in text)
+
+def _wfit(d, text, size, max_w):
+    while size > 16:
+        f = _wfont(size)
+        if d.textlength(text, font=f) <= max_w:
+            return f, text
+        size -= 2
+    f = _wfont(16)
+    while text and d.textlength(text + "…", font=f) > max_w:
+        text = text[:-1]
+    return f, text + "…"
+
+_ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+_W_FONT_BOLD.insert(0, os.path.join(_ASSET_DIR, "fonts", "DejaVuSans-Bold.ttf"))
+_W_FONT_REG.insert(0, os.path.join(_ASSET_DIR, "fonts", "DejaVuSans.ttf"))
+def _asset_bytes(filename: str) -> bytes:
+    """Read an image from assets/ — or from assets_data.py if the folder wasn't uploaded."""
+    path = os.path.join(_ASSET_DIR, filename)
+    if os.path.isfile(path):
+        with open(path, "rb") as fh:
+            return fh.read()
+    import base64 as _b64
+    import assets_data as _ad
+    key = filename.rsplit(".", 1)[0].upper() + "_B64"
+    return _b64.b64decode("".join(getattr(_ad, key).split()))
+
+_WELCOME_CIRCLE = (306, 295, 165)          # centre x, centre y, radius on the 1600x589 template
+
+def _render_welcome_banner(avatar_bytes: bytes, username: str, member_no: str, shop_label: str):
+    """Your welcome template with the member's avatar placed in the circle + name pill."""
+    from PIL import Image, ImageDraw
+    img = Image.open(io.BytesIO(_asset_bytes("welcome_template.jpg"))).convert("RGBA")
+    cx, cy, r = _WELCOME_CIRCLE
+    # avatar, anti-aliased circle (drawn 4x then shrunk)
+    D = r * 2
+    av = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((D, D), Image.LANCZOS)
+    big = Image.new("L", (D * 4, D * 4), 0)
+    ImageDraw.Draw(big).ellipse((0, 0, D * 4 - 1, D * 4 - 1), fill=255)
+    mask = big.resize((D, D), Image.LANCZOS)
+    img.paste(av, (cx - r, cy - r), mask)
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "JPEG", quality=90, optimize=True)
+    out.seek(0)
+    return out
+
+async def _welcome_banner_file(member: discord.Member) -> discord.File:
+    data = await member.display_avatar.replace(size=256, format="png").read()
+    label = SHOP_NAME.split("|")[0].strip() or SHOP_NAME
+    buf = await asyncio.get_running_loop().run_in_executor(
+        None, _render_welcome_banner, data, member.display_name, str(member.guild.member_count), label)
+    return discord.File(buf, filename="welcome.jpg")
+
+def _welcome_gallery(url: str):
+    try:
+        g = ui.MediaGallery()
+        g.add_item(media=url)
+        return g
+    except Exception:
+        return ui.MediaGallery([discord.MediaGalleryItem(url)])
+
+class _WelcomeCard(ui.LayoutView):
+    """Banner image + info lines + a note + link buttons, all in one card."""
+    def __init__(self, member: discord.Member):
+        super().__init__(timeout=None)
+        g = member.guild
+        n = g.member_count
+        cfg = get_config(g.id)
+        custom = cfg.get("welcome_message")
+        note = _welcome_fill(custom, member) if custom else _random.choice(_WELCOME_TAGLINES)
+        label = (SHOP_NAME.split("|")[0].strip() or SHOP_NAME).upper()
+        joined = member.joined_at or discord.utils.utcnow()
+        c = ui.Container(accent_color=_BLURPLE)
+        c.add_item(_welcome_gallery("attachment://welcome.jpg"))
+        c.add_item(ui.TextDisplay(f"## 👋 Welcome to your new space, {SHOP_NAME}!\n-# 👑 {label}  /  NEW ARRIVAL"))
+        c.add_item(ui.Separator())
+        c.add_item(ui.TextDisplay(
+            f"➡️ **Say hello to** {member.mention}\n"
+            f"⏰ **Account age** • {_age_text(member.created_at)} ago\n"
+            f"✅ **Joined** • <t:{_epoch(joined)}:R>\n"
+            f"👑 **Community member** • `#{n}`"))
+        c.add_item(ui.Separator())
+        c.add_item(ui.TextDisplay(
+            f"### 📢 A little note from {SHOP_NAME}\n> {note}\n\n"
+            f"📜 **First stop:** <#{TOS_CHANNEL_ID}> • read our terms of service.\n"
+            f"🎫 **Then:** <#{TICKET_CHANNEL_ID}> • open a ticket to buy or get support.\n"
+            f"🔥 **See:** <#{VOUCH_CHANNEL_ID}> • what our customers say."))
+        row = ui.ActionRow()
+        for text, emo, cid in (("Read TOS", "📜", TOS_CHANNEL_ID), ("Open a Ticket", "🎫", TICKET_CHANNEL_ID),
+                               ("See Vouches", "⭐", VOUCH_CHANNEL_ID)):
+            url = _channel_url(g, cid)
+            if url:
+                row.add_item(ui.Button(label=text, emoji=emo, url=url, style=discord.ButtonStyle.link))
+        if len(row.children):
+            c.add_item(row)
+        self.add_item(c)
+
 async def _send_welcome(member: discord.Member, channel: discord.TextChannel):
-    e, view = _build_welcome(member)
-    await channel.send(content=member.mention, embed=e, view=view, allowed_mentions=discord.AllowedMentions(users=[member]))
+    try:
+        file = await _welcome_banner_file(member)
+        await channel.send(view=_WelcomeCard(member), file=file,
+                           allowed_mentions=discord.AllowedMentions(users=[member]))
+    except Exception as ex:
+        print(f"[welcome] new card failed, using embed fallback: {ex!r}")
+        e, view = _build_welcome(member)
+        await channel.send(content=member.mention, embed=e, view=view, allowed_mentions=discord.AllowedMentions(users=[member]))
     if get_config(member.guild.id).get("welcome_dm"):
         try:
             await member.send(embed=make_embed(
@@ -10929,8 +10954,15 @@ async def slash_setwelcome(inter: discord.Interaction, channel: discord.TextChan
                f"{_X_ARROW} **Custom text:** {cfg.get('welcome_message') or 'default (random friendly lines)'}\n"
                f"{_X_ARROW} **DM guide:** {'ON' if cfg.get('welcome_dm') else 'off'}")
     if preview:
-        e, view = _build_welcome(inter.user)
-        return await inter.response.send_message(summary, embed=e, view=view, ephemeral=True)
+        await inter.response.defer(ephemeral=True)
+        await inter.followup.send(summary, ephemeral=True)
+        try:
+            file = await _welcome_banner_file(inter.user)
+            return await inter.followup.send(view=_WelcomeCard(inter.user), file=file, ephemeral=True)
+        except Exception as ex:
+            print(f"[welcome] preview fell back to embed: {ex!r}")
+            e, view = _build_welcome(inter.user)
+            return await inter.followup.send(embed=e, view=view, ephemeral=True)
     await inter.response.send_message(f"{_X_TICK} Welcome settings saved.\n{summary}", ephemeral=True)
 
 
@@ -10943,9 +10975,7 @@ def _banner_url(guild_id: int, kind: str):
     """Banner for a kind of card: its own banner, else the shop-wide one, else the PANEL_BANNER_URL variable."""
     cfg = get_config(guild_id)
     own = cfg.get("feedback_banner") if kind == "feedback" else cfg.get(f"banner_{kind}")
-    return own or cfg.get("banner_default") or PANEL_BANNER_URL
-
-
+    return own or cfg.get("banner_default")
 
 
 # ── /store banner ─────────────────────────────────────────────────────────────
@@ -11094,13 +11124,11 @@ async def slash_sale(inter: discord.Interaction, product: str, old_price: str, n
 #  FEEDBACK — nicer request card, nicer posted review, buttons survive restarts
 # ══════════════════════════════════════════════════════════════════════════════
 feedback_req_col = mod_db["feedback_requests"]     # message_id -> order details (so the DM button works after a restart)
-_FB_BSTAR = "<:BlueStar:1569418518062039161>"
+_FB_BSTAR = "⭐"
 _FB_LABEL = {5: "Excellent!", 4: "Great", 3: "Good", 2: "Could be better", 1: "Poor"}
 
 def _fb_stars(n: int) -> str:
     return _FB_BSTAR * n + "☆" * (5 - n)
-
-
 
 
 def _remember_feedback_request(message_id: int, v) -> None:
@@ -11170,7 +11198,7 @@ class FeedbackModal(ui.Modal, title="Rate your order"):
                                     buyer_avatar=buyer.display_avatar.url if getattr(buyer, "display_avatar", None) else None, when=now)
         fb_msg = await fb_ch.send(embed=post, allowed_mentions=discord.AllowedMentions.none())
         try:
-            await fb_msg.add_reaction("<:tick:1569433635717644318>")
+            await fb_msg.add_reaction("✅")
         except Exception:
             pass
 
@@ -11213,7 +11241,7 @@ def _dm_shop_view(guild: discord.Guild):
     view = ui.View()
     if SERVER_INVITE_LINK:
         view.add_item(ui.Button(label="Join the server", emoji="🔗", style=discord.ButtonStyle.link, url=SERVER_INVITE_LINK))
-    u = _channel_url(guild, PANEL_CHANNEL_ID)
+    u = _channel_url(guild, TICKET_CHANNEL_ID)
     if u:
         view.add_item(ui.Button(label="Open a ticket", emoji="🛒", style=discord.ButtonStyle.link, url=u))
     return view if view.children else None
@@ -11875,13 +11903,21 @@ def _guild_icon(guild):
     return guild.icon.url if (guild is not None and getattr(guild, "icon", None)) else (PANEL_LOGO_URL or None)
 
 def _blocks(*parts) -> str:
-    return f"\n\n{_DIV}\n\n".join(p for p in parts if p)
+    return "\n\n".join(p for p in parts if p)
 
-def _brand_embed(guild, context, title, desc, color, *, thumb=None, image=None, footer="Premium Marketplace", ts=None) -> discord.Embed:
+_BRAND_TITLE_EMOJI = (("Ticket", "🎫"), ("Official Store", "🛒"), ("Customer Book", "📋"), ("Order Tracking", "📦"),
+                      ("Feedback Received", "✅"), ("Feedback", "⭐"), ("Cashback", "💰"), ("Limited Offer", "🏷️"),
+                      ("Welcome", "👋"))
+
+def _brand_embed(guild, context, title, desc, color, *, thumb=None, image=None, footer="Premium Marketplace", ts=None, no_thumb=False) -> discord.Embed:
+    if title and title[0].isalnum():                      # no emoji yet -> add a fitting one
+        emo = next((e_ for k, e_ in _BRAND_TITLE_EMOJI if k in context), "")
+        if emo:
+            title = f"{emo} {title}"
     e = discord.Embed(title=title, description=desc[:4000], color=color)
     icon = _guild_icon(guild)
     e.set_author(name=f"{SHOP_NAME} • {context}", icon_url=icon)
-    t = thumb or icon
+    t = None if no_thumb else thumb          # only an explicit thumbnail (e.g. a member's avatar) — never the big logo
     if t:
         e.set_thumbnail(url=t)
     if image:
@@ -11892,6 +11928,11 @@ def _brand_embed(guild, context, title, desc, color, *, thumb=None, image=None, 
 
 def _progress(cur: int, goal: int, width: int = 10) -> str:
     filled = max(0, min(width, round(cur / max(1, goal) * width)))
+    on, off = PE("greenrigthbararg", "🟦"), PE("greenleftbararge", "⬛")
+    # Only use the pack's bar pieces once both halves exist in the server;
+    # otherwise keep the Unicode bar so it never looks half-skinned.
+    if discord.utils.get(bot.emojis, name="greenrigthbararg") and discord.utils.get(bot.emojis, name="greenleftbararge"):
+        return on * filled + off * (width - filled)
     return "🟦" * filled + "⬛" * (width - filled)
 
 def _member_goal(n: int) -> int:
@@ -11911,51 +11952,60 @@ def _age_text(created) -> str:
 
 
 # ── Restock / sale card ───────────────────────────────────────────────────────
+def _clean_desc(text: str) -> str:
+    """Drop ugly divider lines (-----, _____, =====) people paste into product descriptions."""
+    lines = [ln for ln in str(text or "").split("\n") if not _re.fullmatch(r"\s*[_\-=─━~*]{4,}\s*", ln)]
+    return "\n".join(lines).strip()
+
 def _build_promo_embed(doc: dict) -> discord.Embed:
     guild = bot.get_guild(doc.get("guild_id", 0))
     kind, name, closed = doc["kind"], doc["name"], bool(doc.get("closed"))
     st = doc.get("stock")
     if closed:
-        title, ctx, color = "Sale Ended", "Limited Offer", discord.Color.dark_gray()
+        title, ctx, color = "🔒 Sale Ended", "Limited Offer", discord.Color.dark_gray()
         intro = f"The sale on **{name}** has ended."
     elif kind == "sale":
-        title, ctx, color = "Flash Sale", "Limited Offer", discord.Color.from_rgb(255, 170, 0)
-        intro = f"**{name}** is on sale for a limited time."
+        title, ctx, color = "🏷️ Flash Sale", "Limited Offer", discord.Color.from_rgb(255, 170, 0)
+        intro = f"### {name}\nOn sale for a limited time!"
     else:
-        title, ctx, color = "Product Restocked", "Official Store", discord.Color.from_rgb(46, 204, 113)
-        intro = f"**{name}** is available again" + (f" with **{st}x stock**." if (doc.get("show_stock") and st is not None) else ".")
+        title, ctx, color = "🔄 Back In Stock", "Official Store", discord.Color.from_rgb(46, 204, 113)
+        intro = f"### {name}\nAvailable again" + (f" — **{st}x** ready to go." if (doc.get("show_stock") and st is not None) else ".")
     if doc.get("note"):
         intro += f"\n> {doc['note']}"
-    details = []
+    if not closed:
+        intro += "\n\n-# " + ("Stock is live and may change as purchases are completed." if kind == "restock"
+                              else "Tap Buy Now to open a ticket with this product filled in.")
+    plain = (kind == "restock")            # restock posts: no thumbnail, no banner
+    e = _brand_embed(guild, ctx, title, intro, color, thumb=None if plain else doc.get("thumb"),
+                     image=None if plain else (doc.get("banner") or doc.get("image")), no_thumb=plain)
     if kind == "sale":
         old, new = doc.get("old_price"), doc.get("new_price")
         price = f"~~{old}~~ ➜ **{new}**"
         o, n = _num(old), _num(new)
         if o and n is not None and o > n:
-            price += f"  `-{round((1 - n / o) * 100)}%`"
-        details.append(f"**Price**\n{price}")
+            price += f"\n`-{round((1 - n / o) * 100)}% OFF`"
+        e.add_field(name="💰 Price", value=price, inline=True)
     elif doc.get("price"):
-        details.append(f"**Price**\n`{doc['price']}`")
+        e.add_field(name="💰 Price", value=f"`{doc['price']}`", inline=True)
     if doc.get("show_stock"):
-        details.append("**Stock**\n" + ("Ended" if closed else _stock_text(st)))
+        e.add_field(name="📦 Stock", value="Ended" if closed else _stock_text(st), inline=True)
     if kind == "sale" and doc.get("ends_at"):
-        details.append(f"**{'Ended' if closed else 'Ends'}**\n<t:{_epoch(doc['ends_at'])}:R>")
-    details.append("**Payment Methods**\nUPI • LTC")
-    hint = None if closed else ("Stock is live and may change as purchases are completed." if kind == "restock"
-                                else "Tap **Buy Now** to open a ticket with this product filled in.")
-    big = doc.get("banner") or doc.get("image") or _banner_url(doc.get("guild_id", 0), kind)
-    return _brand_embed(guild, ctx, title, _blocks(intro, "\n\n".join(details), hint), color,
-                        thumb=doc.get("thumb"), image=big)
+        e.add_field(name=f"⏰ {'Ended' if closed else 'Ends'}", value=f"<t:{_epoch(doc['ends_at'])}:R>", inline=True)
+    e.add_field(name="💳 Payments", value="UPI • LTC", inline=True)
+    return e
 
 def _build_product_card(prod: dict) -> discord.Embed:
     guild = bot.get_guild(prod.get("guild_id", 0))
     st = prod.get("stock")
-    intro = f"**{prod['name']}**" + (f"\n> {prod['description']}" if prod.get("description") else "")
-    details = f"**Price**\n`{prod['price']}`\n\n**Stock**\n{_stock_text(st)}\n\n**Payment Methods**\nUPI • LTC"
-    hint = "Tap **Buy Now** to open a ticket with this product filled in."
+    desc = _clean_desc(prod.get("description"))
+    intro = f"### {prod['name']}" + (f"\n{desc}" if desc else "")
+    intro += "\n\n-# Tap Buy Now to open a ticket with this product filled in."
     color = discord.Color.red() if (st is not None and st <= 0) else _BLURPLE
-    big = prod.get("image") or _banner_url(prod.get("guild_id", 0), "default")
-    return _brand_embed(guild, "Official Store", "Product", _blocks(intro, details, hint), color, thumb=prod.get("thumb"), image=big)
+    e = _brand_embed(guild, "Official Store", "🛒 Product", intro, color, thumb=prod.get("thumb"), image=prod.get("image"))
+    e.add_field(name="💰 Price", value=f"`{prod['price']}`", inline=True)
+    e.add_field(name="📦 Stock", value=_stock_text(st), inline=True)
+    e.add_field(name="💳 Payments", value="UPI • LTC", inline=True)
+    return e
 
 
 # ── Shop price list ───────────────────────────────────────────────────────────
@@ -11982,11 +12032,22 @@ def _build_shop_embed(guild: discord.Guild, dm: bool = False) -> discord.Embed:
         body = body[:3290] + "\n…"
     hint = ("To buy, open a ticket in our server — use the buttons below." if dm
             else "Pick a product from the menu below to open a ticket for it.") if docs else None
-    return _brand_embed(guild, "Official Store", "Price List", _blocks(header, body, hint), _BLURPLE,
+    return _brand_embed(guild, "Official Store", f"{PE('store', '🏪')} Price List", _blocks(header, body, hint), _BLURPLE,
                         image=_banner_url(guild.id, "shop"), footer="Trusted Store")
 
 
 # ── Welcome card ──────────────────────────────────────────────────────────────
+class _WelcomeLinks(ui.View):
+    """Link buttons under the welcome card (open a ticket / see vouches)."""
+    def __init__(self, guild: discord.Guild):
+        super().__init__(timeout=None)
+        for label, emoji, cid in (("Read TOS", "📜", TOS_CHANNEL_ID), ("Open a Ticket", "🎫", TICKET_CHANNEL_ID),
+                                  ("See Vouches", "⭐", VOUCH_CHANNEL_ID)):
+            url = _channel_url(guild, cid)
+            if url:
+                self.add_item(ui.Button(label=label, emoji=emoji, url=url, style=discord.ButtonStyle.link))
+
+
 def _build_welcome(member: discord.Member):
     g = member.guild
     n = g.member_count
@@ -11996,14 +12057,231 @@ def _build_welcome(member: discord.Member):
     milestone = n % 100 == 0
     custom = cfg.get("welcome_message")
     tagline = _welcome_fill(custom, member) if custom else _random.choice(_WELCOME_TAGLINES)
-    intro = (f"Welcome {member.mention} to **{SHOP_NAME}**.\nYou are member **#{n:,}** — we're glad you're here."
-             + ("\n**That's a milestone!** 🎉" if milestone else "") + f"\n> {tagline}")
-    details = (f"**Member**\n{member.mention}\nPosition **#{n:,}**\n\n"
-               f"**Account**\nCreated <t:{_epoch(member.created_at)}:R>\nAge **{_age_text(member.created_at)}**\n\n"
-               f"**Road to {goal:,} Members**\n{_progress(n, goal)}  **{pct}%**")
-    e = _brand_embed(g, "Official Store", f"Welcome to {SHOP_NAME}", _blocks(intro, details), _BLURPLE,
-                     thumb=member.display_avatar.url, image=_banner_url(g.id, "welcome"))
-    return e, None
+    intro = (f"### Welcome {member.mention}! 👋\n"
+             f"You are member **#{n:,}** of **{SHOP_NAME}**."
+             + ("\n**🎉 That's a milestone member!**" if milestone else "")
+             + f"\n> {tagline}")
+    steps = (f"➡️ Read our terms in <#{TOS_CHANNEL_ID}> first\n"
+             f"➡️ Open a ticket in <#{TICKET_CHANNEL_ID}> to **buy** or get **support**\n"
+             f"➡️ Check real customer feedback in <#{VOUCH_CHANNEL_ID}>\n"
+             f"➡️ Read the rules before you chat — be respectful")
+    stats = (f"**👤 Member**\n{member.mention}\n\n"
+             f"**⏰ Account created**\n<t:{_epoch(member.created_at)}:R> · {_age_text(member.created_at)}\n\n"
+             f"**📈 Road to {goal:,} members**\n{_progress(n, goal)}  **{pct}%**")
+    e = _brand_embed(g, "Official Store", f"Welcome to {SHOP_NAME}", _blocks(intro, "**🚀 Quick start**\n" + steps, stats),
+                     _BLURPLE, thumb=member.display_avatar.url, image=_banner_url(g.id, "welcome"),
+                     footer=f"Member #{n:,}")
+    view = _WelcomeLinks(g)
+    return e, (view if len(view.children) else None)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  REACTION ROLES — react to a panel message to get a role (un-react = role removed)
+# ══════════════════════════════════════════════════════════════════════════════
+reaction_roles_col = mod_db["reaction_roles"]   # one doc per panel message
+
+
+def _rr_key(e) -> str:
+    return str(e.id) if getattr(e, "id", None) else e.name
+
+
+def _rr_embed(doc: dict, image_url: str) -> discord.Embed:
+    lines = "\n".join(f"{p['emoji']}  ➜  <@&{p['role_id']}>" for p in doc["pairs"]) \
+        or "*No roles yet — add some with `/reactionrole add`.*"
+    desc = (f"{doc.get('description') or 'React with an emoji below to get that role.'}\n\n"
+            f"{lines}\n\n-# Remove your reaction to remove the role.")
+    e = discord.Embed(title=doc.get("title") or "Self Roles", description=desc, color=discord.Color.from_rgb(88, 101, 242))
+    e.set_image(url=image_url)
+    e.set_footer(text="React to earn self-roles!")
+    return e
+
+
+def _rr_role_problem(guild: discord.Guild, role: discord.Role):
+    if role.is_default() or role.managed:
+        return f"{role.mention} can't be given by a bot (everyone / integration role)."
+    if role >= guild.me.top_role:
+        return f"{role.mention} is **above my highest role** — move my role higher in Server Settings → Roles."
+    return None
+
+
+async def _rr_fetch_panel(inter: discord.Interaction, message_id: str):
+    try:
+        mid = int(message_id)
+    except ValueError:
+        await inter.followup.send("❌ `message_id` must be a number (right-click the panel → Copy Message ID).", ephemeral=True)
+        return None, None, None
+    doc = reaction_roles_col.find_one({"message_id": mid, "guild_id": inter.guild.id})
+    if not doc:
+        await inter.followup.send("❌ That message isn't a reaction role panel made by me.", ephemeral=True)
+        return None, None, None
+    ch = inter.guild.get_channel(doc["channel_id"])
+    try:
+        msg = await ch.fetch_message(mid)
+    except Exception:
+        await inter.followup.send("❌ I can't find that panel message (deleted?).", ephemeral=True)
+        return None, None, None
+    return doc, ch, msg
+
+
+def _rr_msg_image(msg: discord.Message) -> str:
+    return msg.attachments[0].url if msg.attachments else "attachment://roles.jpg"
+
+
+rr_group = app_commands.Group(name="reactionrole", description="Reaction role panels: react to get a role",
+                              guild_only=True, default_permissions=discord.Permissions(manage_roles=True))
+
+
+@rr_group.command(name="create", description="Create a reaction role panel (react to get a role)")
+@app_commands.describe(channel="Where to post the panel", emoji1="First emoji", role1="Role for emoji 1",
+                       title="Panel title", description="Text shown above the roles",
+                       emoji2="Emoji 2", role2="Role 2", emoji3="Emoji 3", role3="Role 3",
+                       emoji4="Emoji 4", role4="Role 4", emoji5="Emoji 5", role5="Role 5",
+                       emoji6="Emoji 6", role6="Role 6")
+async def rr_create(inter: discord.Interaction, channel: discord.TextChannel, emoji1: str, role1: discord.Role,
+                    title: str = "Self Roles", description: str = None,
+                    emoji2: str = None, role2: discord.Role = None, emoji3: str = None, role3: discord.Role = None,
+                    emoji4: str = None, role4: discord.Role = None, emoji5: str = None, role5: discord.Role = None,
+                    emoji6: str = None, role6: discord.Role = None):
+    await inter.response.defer(ephemeral=True)
+    raw = [(emoji1, role1), (emoji2, role2), (emoji3, role3), (emoji4, role4), (emoji5, role5), (emoji6, role6)]
+    pairs, seen = [], set()
+    for em, role in raw:
+        if not em and not role:
+            continue
+        if not em or not role:
+            return await inter.followup.send("❌ Each emoji needs a role (and each role needs an emoji).", ephemeral=True)
+        problem = _rr_role_problem(inter.guild, role)
+        if problem:
+            return await inter.followup.send(f"❌ {problem}", ephemeral=True)
+        pe = discord.PartialEmoji.from_str(em.strip())
+        key = _rr_key(pe)
+        if key in seen:
+            return await inter.followup.send(f"❌ The emoji {em} is used twice.", ephemeral=True)
+        seen.add(key)
+        pairs.append({"key": key, "emoji": str(pe), "role_id": role.id})
+    doc = {"guild_id": inter.guild.id, "channel_id": channel.id, "title": title, "description": description, "pairs": []}
+    banner = discord.File(io.BytesIO(_asset_bytes("roles_banner.jpg")), filename="roles.jpg")
+    try:
+        msg = await channel.send(embed=_rr_embed(doc, "attachment://roles.jpg"), file=banner)
+    except discord.Forbidden:
+        return await inter.followup.send(f"❌ I can't send messages in {channel.mention}.", ephemeral=True)
+    bad = []
+    for p in pairs:
+        try:
+            await msg.add_reaction(discord.PartialEmoji.from_str(p["emoji"]))
+            doc["pairs"].append(p)
+        except discord.HTTPException:
+            bad.append(p["emoji"])
+    doc["message_id"] = msg.id
+    reaction_roles_col.insert_one(doc)
+    await msg.edit(embed=_rr_embed(doc, _rr_msg_image(msg)))
+    note = f"\n⚠️ I couldn't use these emojis (invalid or not available to me): {' '.join(bad)}" if bad else ""
+    await inter.followup.send(f"✅ Reaction role panel posted in {channel.mention}.\n"
+                              f"Panel ID: `{msg.id}` (use it with `/reactionrole add` / `remove`).{note}", ephemeral=True)
+
+
+@rr_group.command(name="add", description="Add another emoji → role to an existing panel")
+@app_commands.describe(message_id="The panel's message ID", emoji="Emoji to react with", role="Role to give")
+async def rr_add(inter: discord.Interaction, message_id: str, emoji: str, role: discord.Role):
+    await inter.response.defer(ephemeral=True)
+    doc, ch, msg = await _rr_fetch_panel(inter, message_id)
+    if not doc:
+        return
+    problem = _rr_role_problem(inter.guild, role)
+    if problem:
+        return await inter.followup.send(f"❌ {problem}", ephemeral=True)
+    if len(doc["pairs"]) >= 20:
+        return await inter.followup.send("❌ A panel can hold at most 20 reactions.", ephemeral=True)
+    pe = discord.PartialEmoji.from_str(emoji.strip())
+    key = _rr_key(pe)
+    if any(p["key"] == key for p in doc["pairs"]):
+        return await inter.followup.send("❌ That emoji is already on this panel.", ephemeral=True)
+    try:
+        await msg.add_reaction(pe)
+    except discord.HTTPException:
+        return await inter.followup.send("❌ I can't use that emoji (invalid, or I'm not in its server).", ephemeral=True)
+    doc["pairs"].append({"key": key, "emoji": str(pe), "role_id": role.id})
+    reaction_roles_col.update_one({"_id": doc["_id"]}, {"$set": {"pairs": doc["pairs"]}})
+    await msg.edit(embed=_rr_embed(doc, _rr_msg_image(msg)))
+    await inter.followup.send(f"✅ Added {pe} ➜ {role.mention}.", ephemeral=True)
+
+
+@rr_group.command(name="remove", description="Remove an emoji → role from a panel")
+@app_commands.describe(message_id="The panel's message ID", emoji="Emoji to remove")
+async def rr_remove(inter: discord.Interaction, message_id: str, emoji: str):
+    await inter.response.defer(ephemeral=True)
+    doc, ch, msg = await _rr_fetch_panel(inter, message_id)
+    if not doc:
+        return
+    pe = discord.PartialEmoji.from_str(emoji.strip())
+    key = _rr_key(pe)
+    if not any(p["key"] == key for p in doc["pairs"]):
+        return await inter.followup.send("❌ That emoji isn't on this panel.", ephemeral=True)
+    doc["pairs"] = [p for p in doc["pairs"] if p["key"] != key]
+    reaction_roles_col.update_one({"_id": doc["_id"]}, {"$set": {"pairs": doc["pairs"]}})
+    try:
+        await msg.clear_reaction(pe)
+    except discord.HTTPException:
+        pass
+    await msg.edit(embed=_rr_embed(doc, _rr_msg_image(msg)))
+    await inter.followup.send(f"✅ Removed {pe} from the panel.", ephemeral=True)
+
+
+bot.tree.add_command(rr_group)
+
+
+async def _rr_reaction_event(payload: discord.RawReactionActionEvent, adding: bool):
+    if not payload.guild_id or payload.user_id == bot.user.id:
+        return
+    doc = reaction_roles_col.find_one({"message_id": payload.message_id})
+    if not doc:
+        return
+    guild = bot.get_guild(payload.guild_id)
+    if not guild:
+        return
+    pair = next((p for p in doc["pairs"] if p["key"] == _rr_key(payload.emoji)), None)
+    if not pair:
+        if adding:   # stray emoji on a panel -> clean it up
+            try:
+                ch = guild.get_channel(payload.channel_id)
+                msg = await ch.fetch_message(payload.message_id)
+                await msg.remove_reaction(payload.emoji, discord.Object(id=payload.user_id))
+            except Exception:
+                pass
+        return
+    role = guild.get_role(pair["role_id"])
+    member = payload.member if adding and payload.member else guild.get_member(payload.user_id)
+    if member is None:
+        try:
+            member = await guild.fetch_member(payload.user_id)
+        except Exception:
+            return
+    if not role or member.bot:
+        return
+    try:
+        if adding:
+            await member.add_roles(role, reason="Reaction role")
+        else:
+            await member.remove_roles(role, reason="Reaction role removed")
+    except discord.HTTPException as ex:
+        print(f"[reactionrole] could not update {member} / {role}: {ex!r}")
+
+
+async def _rr_on_add(payload):
+    await _rr_reaction_event(payload, True)
+
+
+async def _rr_on_remove(payload):
+    await _rr_reaction_event(payload, False)
+
+
+async def _rr_on_msg_delete(payload):
+    reaction_roles_col.delete_one({"message_id": payload.message_id})
+
+
+bot.add_listener(_rr_on_add, "on_raw_reaction_add")
+bot.add_listener(_rr_on_remove, "on_raw_reaction_remove")
+bot.add_listener(_rr_on_msg_delete, "on_raw_message_delete")
 
 
 # ── Order tracking card ───────────────────────────────────────────────────────
@@ -12046,29 +12324,37 @@ def _build_order_embed(order: dict) -> discord.Embed:
 
 # ── Feedback cards ────────────────────────────────────────────────────────────
 def _build_feedback_request(guild, product, amount, seller, order_num=None) -> discord.Embed:
-    intro = "**How was your order?**\nYour feedback helps other buyers — and helps us improve."
-    info = f"**Product**\n{product}\n\n**Price**\n{amount}\n\n**Seller**\n{seller}"
-    return _brand_embed(guild, "Feedback" + (f" • Order #{order_num}" if order_num else ""), "Feedback Request",
-                        _blocks(intro, info, "Tap **Rate your order** below — it takes 10 seconds."), _BLURPLE,
-                        image=_banner_url(guild.id, "feedback"), footer="Thank You For Your Purchase")
+    """Short 'please rate' card sent to the buyer."""
+    desc = (f"**How was your order?**\n"
+            f"🛍️ **{product}** · 💰 {amount}\n"
+            f"-# 🛡️ {seller} · Tap **Rate your order** below — it takes 10 seconds.")
+    return _brand_embed(guild, "Feedback" + (f" • Order #{order_num}" if order_num else ""), "Rate Your Order",
+                        desc, _BLURPLE, footer="Thank You For Your Purchase")
 
 def _build_feedback_post(*, guild, stars, comment, product, amount, seller, buyer_text, buyer_avatar=None,
                          order_num=None, thumb_url=None, when=None) -> discord.Embed:
+    """'New FeedBack Recorded!' card — one matching premium emoji per line."""
     stars = max(1, min(5, int(stars)))
-    color = discord.Color.green() if stars >= 4 else (discord.Color.orange() if stars == 3 else discord.Color.red())
-    when = when or discord.utils.utcnow()
-    reason = comment if comment and comment not in ("No comment left", "No reason provided") else "No comment left"
-    info = f"**Product**\n{product}\n\n**Price**\n{amount}\n\n**Buyer**\n{buyer_text}\n\n**Seller**\n{seller}"
-    rating = f"**Rating**\n{_fb_stars(stars)}  **{stars} / 5**  ·  {_FB_LABEL[stars]}\n\n**Feedback**\n> {reason}"
-    foot = f"Verified purchase" + (f" • Order #{order_num}" if order_num else "")
-    return _brand_embed(guild, "Verified Feedback", "New Feedback Recorded", _blocks(info, rating, foot), color,
-                        thumb=buyer_avatar or thumb_url, image=_banner_url(guild.id, "feedback") if guild else None,
-                        footer="Verified Customer Feedback", ts=when)
+    reason = comment if comment and comment not in ("No comment left", "No reason provided") else "No comment"
+    sep = "─ ─ ─ ─ ─ ─"
+    desc = (f"# {PEX(['pm_success', 'verified'], '✅')} New FeedBack Recorded!\n{sep}\n"
+            f"{PEX(['pm_box', 'restock'], '📦')} **Product:** {product}\n"
+            f"{PEX(['pm_money', 'cashtreasure'], '💰')} **Price:** {amount}\n"
+            f"{PEX(['pm_shield', 'Staff'], '🛡️')} **Seller:** {seller}\n{sep}\n"
+            f"⭐ **Rating:** {' '.join(['⭐'] * stars)}\n"
+            f"{PEX(['pm_pencil', 'rules1'], '📝')} **Reason:** {reason}\n"
+            f"{PEX(['pm_user', 'discordmembers'], '👤')} **Buyer:** {buyer_text}")
+    e = discord.Embed(description=desc, color=discord.Color.blurple(), timestamp=when or discord.utils.utcnow())
+    if buyer_avatar or thumb_url:
+        e.set_thumbnail(url=buyer_avatar or thumb_url)
+    if order_num:
+        e.set_footer(text=f"Order #{order_num}")
+    return e
 
 def _build_feedback_thanks(guild, stars, comment, product, amount) -> discord.Embed:
     quote = f"\n> {comment}" if comment not in ("No comment left", "No reason provided") else ""
     return _brand_embed(guild, "Feedback Received", "Thanks For Your Feedback",
-                        _blocks(f"{_fb_stars(stars)}  for **{product}**{quote}", "It was posted in our feedback channel. We really appreciate it!"),
+                        f"{_FB_BSTAR * int(stars)} for **{product}**{quote}\n-# Posted in our feedback channel — thank you!",
                         discord.Color.green(), footer="Thank You")
 
 
@@ -12241,6 +12527,13 @@ async def sc_expiring(inter: discord.Interaction, days: app_commands.Range[int, 
                                       ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
 store_group.add_command(store_cust, override=True)
+
+
+@app.route("/")
+def home():
+    return "✅ Bot is running 24/7"
+
+threading.Thread(target=run_flask, daemon=True).start()
 
 
 if __name__ == "__main__":
